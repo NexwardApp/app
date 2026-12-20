@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { CAUSE_NAME } from "@/lib/config";
 
 const STEPS = [
-  ["The swap pays.", "The Pons hook takes its fee on the Ethereum side of the swap, inside Uniswap's PoolManager."],
-  ["Pons credits the vault.", "A fee sweep moves the creator share into the Pons fee escrow, under the vault's address."],
+  ["The swap pays.", "The pool's hook takes its fee on the Ethereum side of the swap, inside Uniswap's PoolManager."],
+  ["The hook credits the vault.", "A fee sweep moves the creator share into the hook's fee escrow, under the vault's address."],
   ["Anyone collects.", "collect() claims the vault's balance from the escrow. Every Ethereum that arrives is split in half."],
   ["Monday, 14:00 UTC.", `weekly() pays ${CAUSE_NAME} and opens a seven-day stream to lockers. The vault allows one run per week and anyone may send it.`],
 ];
@@ -23,7 +23,7 @@ function Stage({ step }: { step: number }) {
   return (
     <svg viewBox="0 0 560 360" className="w-full" role="img" aria-label={`Step ${step + 1} of 4`}>
       {box(20, 30, "swap()", 0)}
-      {box(205, 30, "Pons hook", 0)}
+      {box(205, 30, "Pool hook", 0)}
       {box(390, 30, "fee escrow", 1)}
       {box(205, 150, "vault.collect()", 2)}
       {box(20, 270, `→ ${CAUSE_NAME.replace("the ", "")}`, 3)}

@@ -57,7 +57,7 @@ export function Receipts() {
               <span>{data ? eth(data.potFundedTotal, 6) : "…"} Ethereum</span>
             </div>
             <div className="row">
-              <span className="k">Claimed from the Pons escrow</span>
+              <span className="k">Claimed from the fee escrow</span>
               <span>{data ? eth(data.claimedTotal, 6) : "…"} Ethereum</span>
             </div>
             <div className="row">

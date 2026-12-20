@@ -297,7 +297,7 @@ export function SwapPanel({ open, onClose }: { open: boolean; onClose: () => voi
             </p>
           ) : null}
           <p className="mono text-[12px] text-[var(--ink-3)]">
-            Routed through Uniswap&apos;s UniversalRouter to the coin&apos;s Uniswap v4 pool on Pons. The swap fills at no less than {100 - Number(formatUnits(SLIPPAGE_BPS, 2))}% of this quote.
+            Routed through Uniswap&apos;s UniversalRouter to the coin&apos;s Uniswap v4 pool. The swap fills at no less than {100 - Number(formatUnits(SLIPPAGE_BPS, 2))}% of this quote.
           </p>
         </div>
       </div>

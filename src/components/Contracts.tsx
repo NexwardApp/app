@@ -13,17 +13,17 @@ export function Contracts() {
   const later = "after the launch";
   // Every address the page reads from, the coin's own contracts first. Rows appear as the vault and the coin do.
   const registry: [string, string, string][] = [
-    ...(coin ? ([[coin.name, coin.address, "the coin, an ERC-20 launched on Pons"]] as [string, string, string][]) : []),
+    ...(coin ? ([[coin.name, coin.address, "the coin, an ERC-20 in a Uniswap v4 pool"]] as [string, string, string][]) : []),
     ...(D.vault ? ([["NexwardVault", D.vault, "receives the creator fees, splits them, weekly run"]] as [string, string, string][]) : []),
     ...(coin ? ([["NexwardLocker", coin.locker, "lock, seven-day unlock, Ethereum stream"]] as [string, string, string][]) : []),
     [CAUSE_NAME_TITLE, D.cause, "receives half of the Ethereum the vault takes in"],
     ...(coin
       ? ([
-          ["Pons hook", coin.hook, "Uniswap v4 hook of the coin's pool, takes the trade fee"],
-          ["Pons fee escrow", coin.escrow, "holds the creator fees until the vault claims them"],
+          ["Pool hook", coin.hook, "Uniswap v4 hook of the coin's pool, takes the trade fee"],
+          ["Fee escrow", coin.escrow, "holds the creator fees until the vault claims them"],
         ] as [string, string, string][])
       : []),
-    ["Pons launch factory", D.ponsFactory, "launches each coin into its own Uniswap v4 pool"],
+    ["Launch factory", D.ponsFactory, "launches each coin into its own Uniswap v4 pool"],
     ["PoolManager", D.poolManager, "Uniswap v4 singleton"],
     ["UniversalRouter", D.universalRouter, "Uniswap router used by wallets and the swap panel"],
   ];
@@ -54,7 +54,7 @@ export function Contracts() {
             <div className="panel">
               <div className="panel-head">
                 <span>Parameters</span>
-                <span>read from Pons and the vault</span>
+                <span>read from the hook and the vault</span>
               </div>
               <div className="row">
                 <span className="k">Trade fee</span>
@@ -95,7 +95,7 @@ export function Contracts() {
                 <span>{data ? (coin ? `${((coin.price * Number(coin.supply)) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 3 })} Ethereum` : later) : "…"}</span>
               </div>
               <div className="row">
-                <span className="k">Claimed from the Pons escrow</span>
+                <span className="k">Claimed from the fee escrow</span>
                 <span>{data ? `${eth(data.claimedTotal, 6)} Ethereum` : "…"}</span>
               </div>
               <div className="row">
@@ -109,7 +109,7 @@ export function Contracts() {
           <div className="mono flex w-max gap-14 text-[14px] text-[var(--ink-3)]" style={{ animation: "ticker 56s linear infinite" }}>
             {[0, 1].map((k) => (
               <div key={k} className="flex gap-14" aria-hidden={k === 1}>
-                {["Robinhood Chain", "Uniswap v4", "Pons", "OpenStreetMap", "OpenFreeMap", "MapLibre", "Nominatim", "Permit2", "EIP-6963"].map((t) => (
+                {["Robinhood Chain", "Uniswap v4", "OpenStreetMap", "OpenFreeMap", "MapLibre", "Nominatim", "Permit2", "EIP-6963"].map((t) => (
                   <span key={t}>{t}</span>
                 ))}
               </div>
@@ -159,7 +159,7 @@ export function Footer({ total, generated }: { total: number; generated: string 
     ...(coin ? ([["Coin", coin.address]] as [string, string][]) : []),
     ...(D.vault ? ([["Vault", D.vault]] as [string, string][]) : []),
     ...(coin ? ([["Locker", coin.locker]] as [string, string][]) : []),
-    ["Pons factory", D.ponsFactory],
+    ["Launch factory", D.ponsFactory],
   ];
   return (
     <footer className="border-t border-[var(--line)] py-14">
