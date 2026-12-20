@@ -1,0 +1,290 @@
+@import "tailwindcss";
+
+/* Night Survey: an infrared night map. Asphalt ground, slate street lines, infrared red camera dots. */
+:root {
+  --ground: #0a0d12;
+  --ground-2: #0e1219;
+  --panel: #0f141c;
+  --line: rgba(232, 236, 241, 0.12);
+  --line-2: rgba(232, 236, 241, 0.2);
+  --street: #2a3340;
+  --ink: #e8ecf1;
+  --ink-2: #a7b0bc;
+  --ink-3: #6b7685;
+  --ir: #ff3346;
+  --ir-2: #ff6b78;
+  --ir-glow: rgba(255, 51, 70, 0.28);
+  --ok: #3ddc97;
+  --radius: 2px;
+  --dur-hover: 180ms;
+  --dur-panel: 400ms;
+  --dur-reveal: 760ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --font-display: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --font-body: "Barlow", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono Variable", ui-monospace, monospace;
+}
+
+html {
+  background: var(--ground);
+  color: var(--ink);
+  scrollbar-width: thin;
+  scrollbar-color: #2a3340 var(--ground);
+}
+body {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: var(--ir);
+  color: #fff;
+}
+:focus-visible {
+  outline: 2px solid var(--ir);
+  outline-offset: 2px;
+}
+a {
+  color: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums lining-nums;
+  letter-spacing: 0;
+}
+.display {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 0.92;
+}
+.h-hero {
+  font-size: clamp(56px, 8.4vw, 112px);
+}
+.h-sec {
+  font-size: clamp(40px, 5.2vw, 76px);
+}
+.idx {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+}
+.lead {
+  color: var(--ink-2);
+  font-size: 18px;
+  max-width: 34rem;
+}
+.muted {
+  color: var(--ink-3);
+}
+
+.wrap {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 0 28px;
+}
+@media (max-width: 640px) {
+  .wrap {
+    padding: 0 18px;
+  }
+}
+
+.section {
+  border-top: 1px solid var(--line);
+  padding: 112px 0;
+  position: relative;
+}
+@media (max-width: 900px) {
+  .section {
+    padding: 72px 0;
+  }
+}
+
+.panel {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.panel-head {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-2);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 48px;
+  padding: 0 22px;
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  letter-spacing: 0.02em;
+  border: 1px solid var(--line-2);
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  transition:
+    background var(--dur-hover),
+    border-color var(--dur-hover),
+    color var(--dur-hover);
+  white-space: nowrap;
+  text-decoration: none;
+}
+.btn:hover {
+  border-color: var(--ink-2);
+}
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-ir {
+  background: var(--ir);
+  border-color: var(--ir);
+  color: #fff;
+}
+.btn-ir:hover {
+  background: #ff4a5b;
+  border-color: #ff4a5b;
+}
+.btn-sm {
+  height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
+.input {
+  height: 48px;
+  width: 100%;
+  background: var(--ground);
+  border: 1px solid var(--line-2);
+  border-radius: var(--radius);
+  color: var(--ink);
+  padding: 0 14px;
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.input::placeholder {
+  color: var(--ink-3);
+}
+.input:focus {
+  outline: none;
+  border-color: var(--ir);
+}
+select.input {
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--ink-2) 50%),
+    linear-gradient(135deg, var(--ink-2) 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) 21px,
+    calc(100% - 13px) 21px;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--line);
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+.row:last-child {
+  border-bottom: 0;
+}
+.row .k {
+  color: var(--ink-2);
+}
+
+.dot-ir {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ir);
+  box-shadow: 0 0 0 4px var(--ir-glow);
+  display: inline-block;
+}
+
+/* infrared halo pulse used by drawn dots */
+@keyframes halo {
+  0% {
+    transform: scale(0.6);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(2.2);
+    opacity: 0;
+  }
+}
+@keyframes dash {
+  to {
+    stroke-dashoffset: -24;
+  }
+}
+@keyframes ticker {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.flow-dash {
+  stroke-dasharray: 4 8;
+  animation: dash 1.8s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+.skip {
+  position: absolute;
+  left: -9999px;
+}
+.skip:focus {
+  left: 16px;
+  top: 12px;
+  z-index: 100;
+  background: var(--ir);
+  color: #fff;
+  padding: 8px 12px;
+}
+
+.maplibregl-ctrl-attrib {
+  background: rgba(10, 13, 18, 0.7) !important;
+  color: var(--ink-3) !important;
+  font-family: var(--font-mono);
+  font-size: 10px !important;
+}
+.maplibregl-ctrl-attrib a {
+  color: var(--ink-2) !important;
+}
+.maplibregl-ctrl-group {
+  background: var(--panel) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius) !important;
+}
+.maplibregl-ctrl-group button span {
+  filter: invert(0.85);
+}
