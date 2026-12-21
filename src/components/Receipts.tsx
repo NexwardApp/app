@@ -1,10 +1,13 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
+import { useAccount } from "wagmi";
 import { useSnapshot } from "./Providers";
 import { nextRunTs } from "./Hero";
-import { findRunTx, readRecentSwaps, waiting, type Receipt } from "@/lib/chain";
-import { CAUSE_NAME, CAUSE_NAME_TITLE, D, EFF_SOURCE, causeIsEff, explorerAddr, explorerTx } from "@/lib/config";
+import { useSend } from "./useSend";
+import { NoWalletHint, WalletButton } from "./WalletButton";
+import { VAULT_ABI, findRunTx, readRecentSwaps, waiting, type Receipt } from "@/lib/chain";
+import { CAUSE_NAME, CAUSE_NAME_TITLE, CHAIN_ID, D, EFF_SOURCE, causeIsEff, explorerAddr, explorerTx } from "@/lib/config";
 import { countdown, dayLabel, eth, short, tokens, utc } from "@/lib/format";
 
 function RunRow({ r }: { r: Receipt }) {
@@ -25,6 +28,46 @@ function RunRow({ r }: { r: Receipt }) {
         )}
       </td>
     </tr>
+  );
+}
+
+/**
+ * Sends the week's run from the visitor's own wallet. The vault takes it from any wallet once per week, from Monday
+ * 14:00 UTC; the sender pays only the gas. Whether the week is open follows chain time, not this device's clock.
+ */
+function RunControl({ runAt, open }: { runAt: number; open: boolean }) {
+  const { address, chainId } = useAccount();
+  const { busy, msg, tx, run } = useSend();
+  const ready = !!address && chainId === CHAIN_ID;
+  return (
+    <div className="mt-4 grid gap-3">
+      <div className="flex flex-wrap items-center gap-3">
+        <button
+          className="btn btn-ir"
+          disabled={!ready || !open || !!busy}
+          onClick={() => D.vault && run("Weekly run", { address: D.vault, abi: VAULT_ABI, functionName: "weekly" })}
+        >
+          {busy ? "Sending" : "Send this week's run"}
+        </button>
+        {ready ? null : <WalletButton />}
+      </div>
+      <NoWalletHint />
+      <p className="mono text-[12px] text-[var(--ink-3)]" suppressHydrationWarning>
+        {open
+          ? `Any wallet can send it and pays only the gas. The week's Ethereum goes to ${CAUSE_NAME} and the lockers.`
+          : `Opens ${dayLabel(runAt)} 14:00 UTC, for any wallet.`}
+      </p>
+      {msg ? (
+        <p role="status" className="mono text-[13px] text-[var(--ink-2)]">
+          {msg}{" "}
+          {tx ? (
+            <a href={explorerTx(tx)} target="_blank" rel="noreferrer" className="underline">
+              view
+            </a>
+          ) : null}
+        </p>
+      ) : null}
+    </div>
   );
 }
 
@@ -78,6 +121,7 @@ export function Receipts() {
               </a>
             </div>
           </div>
+          {data?.coin ? <RunControl runAt={runAt} open={data.time >= runAt} /> : null}
           {causeIsEff ? (
             <p className="mono mt-4 text-[12px] text-[var(--ink-3)]">
               Address as published on{" "}
