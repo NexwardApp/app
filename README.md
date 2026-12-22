@@ -24,8 +24,8 @@ pnpm install
 pnpm dev
 ```
 
-It needs no settings. The site reads Solana through two public RPCs; `NEXT_PUBLIC_RPC_URL` takes others, separated by
-commas.
+It needs no settings. The site reads Solana through public RPCs; `NEXT_PUBLIC_RPC_URL` takes others, separated by commas.
+`NEXT_PUBLIC_CLUSTER=devnet` runs it on Solana's development network, as nexward.tech does today.
 
 `pnpm cameras` rebuilds the dataset in `public/data/` from OpenStreetMap through Overpass. Run it at most once a day.
 

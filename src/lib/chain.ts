@@ -371,12 +371,35 @@ export async function readHolding(owner: PublicKey, coin: CoinKeys | null, now: 
 }
 
 export type SwapRow = { tx: string; buy: boolean; sol: bigint; tokens: bigint };
+/** What each transaction swapped, null for one that is not a swap. Kept for the visit, so a reload asks for nothing twice. */
 const seen = new Map<string, SwapRow | null>();
+const SEEN_KEY = "nexward.swaps";
+/** Transactions read in one pass; a longer list fills in over the next passes. */
+const READS = 5;
 
-/** One swap read from what it moved: the market's Solana one way, its coins the other. */
-async function readSwap(signature: string, market: string, mint: string, pooled: boolean): Promise<SwapRow | null> {
+function recallSwaps() {
+  if (seen.size) return;
+  try {
+    const kept = JSON.parse(sessionStorage.getItem(SEEN_KEY) ?? "[]") as [string, [boolean, string, string] | null][];
+    for (const [tx, r] of kept) seen.set(tx, r && { tx, buy: r[0], sol: BigInt(r[1]), tokens: BigInt(r[2]) });
+  } catch {}
+}
+
+function keepSwaps(list: string[]) {
+  try {
+    const rows = list.flatMap((tx) => {
+      const r = seen.get(tx);
+      return r === undefined ? [] : [[tx, r && [r.buy, String(r.sol), String(r.tokens)]]];
+    });
+    sessionStorage.setItem(SEEN_KEY, JSON.stringify(rows));
+  } catch {}
+}
+
+/** One swap read from what it moved: the market's Solana one way, its coins the other. Undefined while the RPC has no copy yet. */
+async function readSwap(signature: string, market: string, mint: string, pooled: boolean): Promise<SwapRow | null | undefined> {
   const t = await connection.getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 1 });
-  if (!t?.meta || t.meta.err) return null;
+  if (!t) return undefined;
+  if (!t.meta || t.meta.err) return null;
   const held = (list: typeof t.meta.preTokenBalances, m: string) =>
     BigInt(list?.find((b) => b.owner === market && b.mint === m)?.uiTokenAmount.amount ?? "0");
   const moved = (m: string) => held(t.meta!.postTokenBalances, m) - held(t.meta!.preTokenBalances, m);
@@ -387,13 +410,16 @@ async function readSwap(signature: string, market: string, mint: string, pooled:
   return { tx: signature, buy: sol > 0n, sol: sol > 0n ? sol : -sol, tokens: tokens > 0n ? tokens : -tokens };
 }
 
-/** Recent swaps of the coin, newest first. A transaction is read once and kept. */
+/** Recent swaps of the coin, newest first. A transaction is read once and kept, and a refused read waits for the next pass. */
 export async function readRecentSwaps(coin: Pick<Coin, "address" | "market" | "graduated">): Promise<SwapRow[]> {
   const list = await connection.getSignaturesForAddress(new PublicKey(coin.market), { limit: 15 }, "confirmed");
-  for (const s of list) {
-    if (s.err || seen.has(s.signature)) continue;
-    seen.set(s.signature, await readSwap(s.signature, coin.market, coin.address, coin.graduated));
+  recallSwaps();
+  for (const s of list.filter((x) => !x.err && !seen.has(x.signature)).slice(0, READS)) {
+    const row = await readSwap(s.signature, coin.market, coin.address, coin.graduated).catch(() => undefined);
+    if (row === undefined) break;
+    seen.set(s.signature, row);
   }
+  keepSwaps(list.map((s) => s.signature));
   return list.flatMap((s) => seen.get(s.signature) ?? []).slice(0, 12);
 }
 

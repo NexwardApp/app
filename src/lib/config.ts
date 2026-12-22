@@ -6,13 +6,19 @@ export const CLUSTER = (process.env.NEXT_PUBLIC_CLUSTER || "mainnet") as Cluster
 /** What differs between the clusters. The program and every account it owns have the same addresses on each. */
 const CLUSTERS: Record<Cluster, { rpcs: string; explorerQuery: string; walletChain: `solana:${string}` }> = {
   mainnet: { rpcs: "https://solana-rpc.publicnode.com,https://solana.api.pocket.network", explorerQuery: "", walletChain: "solana:mainnet" },
-  devnet: { rpcs: "https://api.devnet.solana.com", explorerQuery: "?cluster=devnet", walletChain: "solana:devnet" },
+  devnet: {
+    rpcs: "https://api.devnet.solana.com,https://solana-devnet.gateway.tatum.io",
+    explorerQuery: "?cluster=devnet",
+    walletChain: "solana:devnet",
+  },
   localnet: { rpcs: "http://127.0.0.1:8899", explorerQuery: "?cluster=custom", walletChain: "solana:localnet" },
 };
 const facts = CLUSTERS[CLUSTER];
 if (!facts) throw new Error(`The site is not set up for the cluster ${CLUSTER}.`);
 
 export const WALLET_CHAIN = facts.walletChain;
+/** Where a visitor gets Solana for the development network; empty elsewhere. */
+export const FAUCET_URL = CLUSTER === "devnet" ? "https://faucet.solana.com" : "";
 
 /**
  * The cluster's public RPCs, the preferred one first; a request moves on to the next when one refuses it.

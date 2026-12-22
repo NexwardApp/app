@@ -38,8 +38,7 @@ export function Contracts() {
         <div className="idx mb-5">10 / 10 · Programs</div>
         <h2 className="display h-sec max-w-[16ch]">Every number above is read from the chain.</h2>
         <p className="lead mt-6">
-          The vault has no admin instruction, no pause and no setter. The launcher names the coin once, and nothing else is
-          privileged. Lamports leave the vault for two places only: {CAUSE_NAME_TITLE} and the locker.
+          The vault has no admin instruction, no pause and no setter. The launcher names the coin once{data?.final ? ", and nothing else is privileged" : ""}. Lamports leave the vault for two places only: {CAUSE_NAME_TITLE} and the locker.
         </p>
         <div className="mt-10 grid gap-6 lg:grid-cols-[7fr_5fr]">
           <div className="panel overflow-x-auto">

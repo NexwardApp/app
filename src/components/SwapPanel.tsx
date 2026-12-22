@@ -5,7 +5,7 @@ import { NoWalletHint, WalletButton } from "./WalletButton";
 import { useSnapshot } from "./Providers";
 import { useSend } from "./useSend";
 import { useHolding, useWallet } from "./useWallet";
-import { COIN_DECIMALS, SOL_DECIMALS, explorerTx } from "@/lib/config";
+import { COIN_DECIMALS, FAUCET_URL, SOL_DECIMALS, explorerTx } from "@/lib/config";
 import { bps, sol, toDecimal, tokens, toUnits } from "@/lib/format";
 
 /** In whole percent. */
@@ -70,6 +70,14 @@ export function SwapPanel({ open, onClose }: { open: boolean; onClose: () => voi
             <WalletButton />
           </div>
           <NoWalletHint />
+          {FAUCET_URL ? (
+            <p className="mono text-[12px] text-[var(--ink-3)]">
+              Runs on Solana&apos;s development network.{" "}
+              <a className="underline" href={FAUCET_URL} target="_blank" rel="noreferrer">
+                Get Solana for it
+              </a>
+            </p>
+          ) : null}
           <label className="grid gap-2">
             <span className="mono flex justify-between text-[13px] text-[var(--ink-2)]">
               <span>{buy ? "You pay (Solana)" : `You sell (${sym})`}</span>
