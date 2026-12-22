@@ -28,7 +28,7 @@ await context.route(`${ORIGIN}/**`, (route) => {
   return route.fulfill({ path: file });
 });
 // The page reads the chain while it loads; the image shows none of it.
-await context.route(/rpc\.mainnet\.chain\.robinhood\.com/, (route) => route.abort());
+await context.route(/solana-rpc\.publicnode\.com|solana\.api\.pocket\.network/, (route) => route.abort());
 
 const page = await context.newPage();
 await page.goto(`${ORIGIN}/`, { waitUntil: "domcontentloaded" });
@@ -65,7 +65,7 @@ await page.evaluate(
       </div>
       <div style="position:absolute;left:66px;top:446px;font-family:var(--font-mono);font-size:21px;line-height:1.7;color:var(--ink-2)">
         Open map of licence plate readers · OpenStreetMap<br/>
-        <span style="color:var(--ir-2)">Uniswap v4 pool on Robinhood Chain · creator fees split by code</span>
+        <span style="color:var(--ir-2)">Token-2022 coin on Solana · creator fees split by code</span>
       </div>
       <div style="position:absolute;right:14px;bottom:12px;padding:3px 8px;background:rgba(10,13,18,0.78);font-family:var(--font-mono);font-size:12px;color:var(--ink-2)">
         Map © OpenFreeMap · OpenMapTiles · OpenStreetMap contributors

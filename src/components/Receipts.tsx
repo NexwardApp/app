@@ -1,23 +1,24 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { useAccount } from "wagmi";
 import { useSnapshot } from "./Providers";
 import { nextRunTs } from "./Hero";
 import { useSend } from "./useSend";
+import { useWallet } from "./useWallet";
 import { NoWalletHint, WalletButton } from "./WalletButton";
-import { VAULT_ABI, findRunTx, readRecentSwaps, waiting, type Receipt } from "@/lib/chain";
-import { CAUSE_NAME, CAUSE_NAME_TITLE, CHAIN_ID, D, EFF_SOURCE, causeIsEff, explorerAddr, explorerTx } from "@/lib/config";
-import { countdown, dayLabel, eth, short, tokens, utc } from "@/lib/format";
+import { findRunTx, readRecentSwaps, waiting, type Receipt, type Snapshot } from "@/lib/chain";
+import { CAUSE, CAUSE_NAME, CAUSE_NAME_TITLE, EFF_SOURCE, explorerAddr, explorerTx } from "@/lib/config";
+import { countdown, dayLabel, short, sol, tokens, utc } from "@/lib/format";
+import { weekly } from "@/lib/program";
 
 function RunRow({ r }: { r: Receipt }) {
-  const { data: tx } = useQuery({ queryKey: ["run", r.week], queryFn: () => findRunTx(r), staleTime: Infinity });
+  const { data: tx } = useQuery({ queryKey: ["run", r.index], queryFn: () => findRunTx(r), staleTime: Infinity });
   return (
     <tr className="border-b border-[var(--line)]">
       <td className="py-3 pl-4">Week {String(r.week + 1).padStart(2, "0")}</td>
       <td className="py-3">{dayLabel(r.timestamp)}</td>
-      <td className="py-3 text-[var(--ir-2)]">{eth(r.causePaid, 6)}</td>
-      <td className="py-3">{eth(r.potFunded, 6)}</td>
+      <td className="py-3 text-[var(--ir-2)]">{sol(r.causePaid, 6)}</td>
+      <td className="py-3">{sol(r.potFunded, 6)}</td>
       <td className="py-3 pr-4 text-right">
         {tx ? (
           <a href={explorerTx(tx)} target="_blank" rel="noreferrer" className="text-[var(--ink-2)] hover:text-[var(--ink)]">
@@ -32,29 +33,39 @@ function RunRow({ r }: { r: Receipt }) {
 }
 
 /**
- * Sends the week's run from the visitor's own wallet. The vault takes it from any wallet once per week, from Monday
- * 14:00 UTC; the sender pays only the gas. Whether the week is open follows chain time, not this device's clock.
+ * Sends the week's run from the visitor's own wallet, with the coin's waiting creator fees moved into the vault first.
+ * The vault takes a run from any wallet once per week, from Monday 14:00 UTC; the sender pays the network and the rent
+ * of the receipt account. Whether the week is open follows chain time, not this device's clock.
  */
-function RunControl({ runAt, open }: { runAt: number; open: boolean }) {
-  const { address, chainId } = useAccount();
+function RunControl({ runAt, open, snap }: { runAt: number; open: boolean; snap: Snapshot }) {
+  const { owner } = useWallet();
   const { busy, msg, tx, run } = useSend();
-  const ready = !!address && chainId === CHAIN_ID;
+  const ready = !!owner;
+  const send = () =>
+    run("Weekly run", async () => {
+      const { feesToVault } = await import("@/lib/pump");
+      return [await feesToVault(snap.coin!, owner!), [weekly(owner!, snap.receiptCount)]];
+    });
+  // Between two runs any wallet can already bring the waiting creator fees in, so the next run pays them out whoever
+  // sends it.
+  const early = !open && snap.pending > 0n;
+  const bring = () => run("Moving the fees", async () => [await (await import("@/lib/pump")).feesToVault(snap.coin!, owner!)]);
   return (
     <div className="mt-4 grid gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <button
           className="btn btn-ir"
-          disabled={!ready || !open || !!busy}
-          onClick={() => D.vault && run("Weekly run", { address: D.vault, abi: VAULT_ABI, functionName: "weekly" })}
+          disabled={!ready || !(open || early) || !!busy}
+          onClick={early ? bring : send}
         >
-          {busy ? "Sending" : "Send this week's run"}
+          {busy ? "Sending" : early ? "Move the waiting fees to the vault" : "Send this week's run"}
         </button>
         {ready ? null : <WalletButton />}
       </div>
       <NoWalletHint />
       <p className="mono text-[12px] text-[var(--ink-3)]" suppressHydrationWarning>
         {open
-          ? `Any wallet can send it and pays only the gas. The week's Ethereum goes to ${CAUSE_NAME} and the lockers.`
+          ? `Any wallet can send it and pays the transaction fee and the receipt's storage. The week's Solana goes to ${CAUSE_NAME} and the lockers.`
           : `Opens ${dayLabel(runAt)} 14:00 UTC, for any wallet.`}
       </p>
       {msg ? (
@@ -87,25 +98,25 @@ export function Receipts() {
           <div className="idx mb-5">05 / 10 · Receipts</div>
           <h2 className="display h-sec">Every Monday leaves a receipt on chain.</h2>
           <p className="lead mt-6">
-            The vault records each weekly run in its own storage: what {CAUSE_NAME} received and what went to the lockers.
+            The vault writes each weekly run to a receipt account of its own: what {CAUSE_NAME} received and what went to the lockers.
             The transfer to {CAUSE_NAME} is the receipt.
           </p>
           <div className="panel mt-8">
             <div className="row">
               <span className="k">Paid to {CAUSE_NAME_TITLE}</span>
-              <span className="text-[var(--ir-2)]">{data ? eth(data.causePaidTotal, 6) : "…"} Ethereum</span>
+              <span className="text-[var(--ir-2)]">{data ? sol(data.causePaidTotal, 6) : "…"} Solana</span>
             </div>
             <div className="row">
               <span className="k">Streamed to lockers</span>
-              <span>{data ? eth(data.potFundedTotal, 6) : "…"} Ethereum</span>
+              <span>{data ? sol(data.potFundedTotal, 6) : "…"} Solana</span>
             </div>
             <div className="row">
-              <span className="k">Claimed from the fee escrow</span>
-              <span>{data ? eth(data.claimedTotal, 6) : "…"} Ethereum</span>
+              <span className="k">Taken in by the vault</span>
+              <span>{data ? sol(data.receivedTotal, 6) : "…"} Solana</span>
             </div>
             <div className="row">
               <span className="k">Waiting for the next run</span>
-              <span>{data ? eth(waiting(data), 6) : "…"} Ethereum</span>
+              <span>{data ? sol(waiting(data), 6) : "…"} Solana</span>
             </div>
             <div className="row">
               <span className="k">Next run</span>
@@ -116,26 +127,24 @@ export function Receipts() {
             </div>
             <div className="row">
               <span className="k">{CAUSE_NAME_TITLE} address</span>
-              <a href={explorerAddr(D.cause)} target="_blank" rel="noreferrer" className="hover:text-[var(--ir-2)]">
-                {short(D.cause)}
+              <a href={explorerAddr(CAUSE)} target="_blank" rel="noreferrer" className="hover:text-[var(--ir-2)]">
+                {short(CAUSE)}
               </a>
             </div>
           </div>
-          {data?.coin ? <RunControl runAt={runAt} open={data.time >= runAt} /> : null}
-          {causeIsEff ? (
-            <p className="mono mt-4 text-[12px] text-[var(--ink-3)]">
-              Address as published on{" "}
-              <a href={EFF_SOURCE} target="_blank" rel="noreferrer" className="underline">
-                eff.org
-              </a>
-              , fixed in the vault at deployment.
-            </p>
-          ) : null}
+          {data?.coin ? <RunControl runAt={runAt} open={data.time >= runAt} snap={data} /> : null}
+          <p className="mono mt-4 text-[12px] text-[var(--ink-3)]">
+            Address as published on{" "}
+            <a href={EFF_SOURCE} target="_blank" rel="noreferrer" className="underline">
+              eff.org
+            </a>
+            , a constant in the program.
+          </p>
         </div>
         <div className="panel self-start overflow-x-auto">
           <div className="panel-head">
             <span>Weekly runs</span>
-            <span>vault.receipt(i)</span>
+            <span>receipt accounts</span>
           </div>
           {receipts.length ? (
             <table className="mono w-full text-left text-[14px]">
@@ -150,7 +159,7 @@ export function Receipts() {
               </thead>
               <tbody>
                 {receipts.map((r) => (
-                  <RunRow key={r.week} r={r} />
+                  <RunRow key={r.index} r={r} />
                 ))}
               </tbody>
             </table>
@@ -167,13 +176,12 @@ export function Receipts() {
 
 export function Activity() {
   const { data } = useSnapshot();
-  // Read on a clock of its own, so a chain with faster blocks does not mean more log queries.
-  const poolId = data?.coin?.poolId;
+  const coin = data?.coin;
   const sym = data?.coin?.symbol ?? "";
   const { data: rows } = useQuery({
-    queryKey: ["swaps", poolId],
-    queryFn: () => (poolId ? readRecentSwaps(poolId) : []),
-    enabled: !!poolId,
+    queryKey: ["swaps", coin?.market],
+    queryFn: () => (coin ? readRecentSwaps(coin) : []),
+    enabled: !!coin,
     refetchInterval: 15_000,
     staleTime: 10_000,
   });
@@ -184,25 +192,25 @@ export function Activity() {
           <div className="idx mb-5">06 / 10 · Swaps</div>
           <h2 className="display h-sec">Swaps as they land.</h2>
           <p className="lead mt-6">
-            Read from the PoolManager&apos;s own Swap events for the coin&apos;s pool, newest first. Each row links to its
+            Read from what each transaction moved in and out of the coin&apos;s market, newest first. Each row links to its
             transaction.
           </p>
         </div>
         <div className="panel self-start">
           <div className="panel-head">
-            <span>PoolManager · Swap</span>
+            <span>{coin?.graduated ? "AMM pool" : "Bonding curve"} · swaps</span>
             <span>newest first</span>
           </div>
           {rows && rows.length ? (
             rows.map((r) => (
-              <a key={r.tx + r.block} href={explorerTx(r.tx)} target="_blank" rel="noreferrer" className="row no-underline hover:bg-[var(--ground-2)]">
+              <a key={r.tx} href={explorerTx(r.tx)} target="_blank" rel="noreferrer" className="row no-underline hover:bg-[var(--ground-2)]">
                 <span className={r.buy ? "w-[44px] text-[var(--ok)]" : "w-[44px] text-[var(--ir-2)]"}>{r.buy ? "buy" : "sell"}</span>
-                <span className="flex-1 text-right">{eth(r.eth, 6)} Ethereum</span>
+                <span className="flex-1 text-right">{sol(r.sol, 6)} Solana</span>
                 <span className="hidden w-[150px] text-right text-[var(--ink-2)] sm:inline">{tokens(r.tokens)} {sym}</span>
               </a>
             ))
           ) : (
-            <p className="mono p-5 text-[14px] text-[var(--ink-2)]">{poolId ? "New swaps appear here within a few seconds of landing." : "Swaps appear here once the coin trades."}</p>
+            <p className="mono p-5 text-[14px] text-[var(--ink-2)]">{coin ? "New swaps appear here within a few seconds of landing." : "Swaps appear here once the coin trades."}</p>
           )}
         </div>
       </div>

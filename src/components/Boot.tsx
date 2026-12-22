@@ -26,8 +26,8 @@ export function Boot() {
   if (skip || done) return null;
   const lines = [
     `> load camera nodes · OpenStreetMap · ${total ? int(total) : "…"}`,
-    `> read vault · Robinhood Chain · ${data ? "ok" : "…"}`,
-    `> trade fee · ${data ? bps(data.hookFeeBps + data.creatorTaxBps) : "…"}`,
+    `> read vault · Solana · ${data ? "ok" : "…"}`,
+    `> trade fee · ${data ? bps(data.tradeFeeBps) : "…"}`,
     "> map ready",
   ];
   return (

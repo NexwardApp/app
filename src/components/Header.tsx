@@ -10,7 +10,7 @@ const LINKS = [
   ["Receipts", "#receipts"],
   ["Lock", "#lock"],
   ["Records", "#records"],
-  ["Contracts", "#contracts"],
+  ["Programs", "#contracts"],
 ];
 
 export function Header({ onBuy }: { onBuy: () => void }) {

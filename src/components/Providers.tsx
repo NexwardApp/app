@@ -2,8 +2,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { MotionConfig } from "framer-motion";
 import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
-import { WagmiProvider } from "wagmi";
-import { wagmiConfig } from "@/lib/wagmi";
 import { readSnapshot, type Snapshot } from "@/lib/chain";
 import { scan as runScan, type Scan } from "@/lib/cameras";
 import { geocode } from "@/lib/geocode";
@@ -68,12 +66,10 @@ export function useSnapshot() {
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: 1 } } }));
   return (
-    <WagmiProvider config={wagmiConfig}>
-      <QueryClientProvider client={client}>
-        <ScanProvider>
-          <MotionConfig reducedMotion="user">{children}</MotionConfig>
-        </ScanProvider>
-      </QueryClientProvider>
-    </WagmiProvider>
+    <QueryClientProvider client={client}>
+      <ScanProvider>
+        <MotionConfig reducedMotion="user">{children}</MotionConfig>
+      </ScanProvider>
+    </QueryClientProvider>
   );
 }

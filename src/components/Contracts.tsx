@@ -3,44 +3,49 @@ import { useEffect, useState } from "react";
 import { useSnapshot } from "./Providers";
 import { CaPill } from "./CaPill";
 import { Mark } from "./Mark";
-import { vaultShareBps } from "@/lib/chain";
-import { CAUSE_NAME_TITLE, D, X_URL, explorerAddr } from "@/lib/config";
-import { bps, eth, int, short, tokens, utc } from "@/lib/format";
+import { REGISTRY } from "@/lib/chain";
+import { AMM_PROGRAM, CAUSE, CAUSE_NAME_TITLE, CLUSTER, CURVE_PROGRAM, FEE_PROGRAM, PROGRAM, X_URL, explorerAddr } from "@/lib/config";
+import { bps, int, priceLabel, short, sol, tokens, utc } from "@/lib/format";
 
 export function Contracts() {
   const { data } = useSnapshot();
   const coin = data?.coin;
   const later = "after the launch";
-  // Every address the page reads from, the coin's own contracts first. Rows appear as the vault and the coin do.
+  // Every address the page reads from, the project's own first. Rows appear as the vault and the coin do.
   const registry: [string, string, string][] = [
-    ...(coin ? ([[coin.name, coin.address, "the coin, an ERC-20 in a Uniswap v4 pool"]] as [string, string, string][]) : []),
-    ...(D.vault ? ([["NexwardVault", D.vault, "receives the creator fees, splits them, weekly run"]] as [string, string, string][]) : []),
-    ...(coin ? ([["NexwardLocker", coin.locker, "lock, seven-day unlock, Ethereum stream"]] as [string, string, string][]) : []),
-    [CAUSE_NAME_TITLE, D.cause, "receives half of the Ethereum the vault takes in"],
-    ...(coin
+    ...(coin ? ([[coin.name, coin.address, "the coin, a Token-2022 mint"]] as [string, string, string][]) : []),
+    ...(data?.deployed
       ? ([
-          ["Pool hook", coin.hook, "Uniswap v4 hook of the coin's pool, takes the trade fee"],
-          ["Fee escrow", coin.escrow, "holds the creator fees until the vault claims them"],
+          ["Nexward program", PROGRAM, "holds the rules of the vault and the locker"],
+          ["Vault", REGISTRY.vault, "receives the creator fees, splits them, weekly run"],
         ] as [string, string, string][])
       : []),
-    ["Launch factory", D.ponsFactory, "launches each coin into its own Uniswap v4 pool"],
-    ["PoolManager", D.poolManager, "Uniswap v4 singleton"],
-    ["UniversalRouter", D.universalRouter, "Uniswap router used by wallets and the swap panel"],
+    ...(coin ? ([["Locker", REGISTRY.locker, "lock, seven-day unlock, Solana stream"]] as [string, string, string][]) : []),
+    [CAUSE_NAME_TITLE, CAUSE, "receives half of the Solana the vault takes in"],
+    ...(coin
+      ? ([
+          [coin.graduated ? "AMM pool" : "Bonding curve", coin.market, "where the coin trades"],
+          ["Fee sharing config", coin.sharing, "names the vault as the only shareholder"],
+        ] as [string, string, string][])
+      : []),
+    ["Launch program", CURVE_PROGRAM, "runs the bonding curve"],
+    ["AMM program", AMM_PROGRAM, "runs the pool after the curve"],
+    ["Fee program", FEE_PROGRAM, "fee schedule and creator fee sharing"],
   ];
   return (
     <section id="contracts" className="section scroll-mt-16">
       <div className="wrap">
-        <div className="idx mb-5">10 / 10 · Contracts</div>
+        <div className="idx mb-5">10 / 10 · Programs</div>
         <h2 className="display h-sec max-w-[16ch]">Every number above is read from the chain.</h2>
         <p className="lead mt-6">
-          No owner, no pause, no setter. The launcher names the coin once, and nothing else in the vault is privileged. The
-          vault has no function that moves the creator fees or switches on a buyback.
+          The vault has no admin instruction, no pause and no setter. The launcher names the coin once, and nothing else is
+          privileged. Lamports leave the vault for two places only: {CAUSE_NAME_TITLE} and the locker.
         </p>
         <div className="mt-10 grid gap-6 lg:grid-cols-[7fr_5fr]">
           <div className="panel overflow-x-auto">
             <div className="panel-head">
-              <span>Registry · Robinhood Chain</span>
-              <span>chain id {D.chainId}</span>
+              <span>Registry · Solana</span>
+              <span>{CLUSTER === "mainnet" ? "mainnet" : "development network"}</span>
             </div>
             {registry.map(([n, a, r]) => (
               <a key={n} href={explorerAddr(a)} target="_blank" rel="noreferrer" className="row items-center no-underline hover:bg-[var(--ground-2)]">
@@ -54,15 +59,15 @@ export function Contracts() {
             <div className="panel">
               <div className="panel-head">
                 <span>Parameters</span>
-                <span>read from the hook and the vault</span>
+                <span>read from the chain</span>
               </div>
               <div className="row">
                 <span className="k">Trade fee</span>
-                <span>{data ? bps(data.hookFeeBps + data.creatorTaxBps) : "…"}</span>
+                <span>{data ? bps(data.tradeFeeBps) : "…"}</span>
               </div>
               <div className="row">
                 <span className="k">Share reaching the vault</span>
-                <span>{data ? `${bps(vaultShareBps(data))} of volume` : "…"}</span>
+                <span>{data?.vaultShareBps !== undefined ? `${bps(data.vaultShareBps)} of volume` : "…"}</span>
               </div>
               <div className="row">
                 <span className="k">Vault split</span>
@@ -76,6 +81,12 @@ export function Contracts() {
                 <span className="k">Unlock wait · stream</span>
                 <span>7 days · 7 days</span>
               </div>
+              {data?.final ? (
+                <div className="row">
+                  <span className="k">Upgrade authority</span>
+                  <span className="text-[var(--ok)]">none · code is final</span>
+                </div>
+              ) : null}
             </div>
             <div className="panel">
               <div className="panel-head">
@@ -88,19 +99,19 @@ export function Contracts() {
               </div>
               <div className="row">
                 <span className="k">Price</span>
-                <span>{data ? (coin ? `${coin.price.toExponential(3)} Ethereum` : later) : "…"}</span>
+                <span>{data ? (coin ? priceLabel(coin.price) : later) : "…"}</span>
               </div>
               <div className="row">
                 <span className="k">Fully diluted</span>
-                <span>{data ? (coin ? `${((coin.price * Number(coin.supply)) / 1e18).toLocaleString("en-US", { maximumFractionDigits: 3 })} Ethereum` : later) : "…"}</span>
+                <span>{data ? (coin ? (coin.price === undefined ? "…" : `${((coin.price * Number(coin.supply)) / 1e6).toLocaleString("en-US", { maximumFractionDigits: 3 })} Solana`) : later) : "…"}</span>
               </div>
               <div className="row">
-                <span className="k">Claimed from the fee escrow</span>
-                <span>{data ? `${eth(data.claimedTotal, 6)} Ethereum` : "…"}</span>
+                <span className="k">Taken in by the vault</span>
+                <span>{data ? `${sol(data.receivedTotal, 6)} Solana` : "…"}</span>
               </div>
               <div className="row">
                 <span className="k">Added to the pot directly</span>
-                <span>{data ? `${eth(data.topUpTotal, 6)} Ethereum` : "…"}</span>
+                <span>{data ? `${sol(data.topUpTotal, 6)} Solana` : "…"}</span>
               </div>
             </div>
           </div>
@@ -109,7 +120,7 @@ export function Contracts() {
           <div className="mono flex w-max gap-14 text-[14px] text-[var(--ink-3)]" style={{ animation: "ticker 56s linear infinite" }}>
             {[0, 1].map((k) => (
               <div key={k} className="flex gap-14" aria-hidden={k === 1}>
-                {["Robinhood Chain", "Uniswap v4", "OpenStreetMap", "OpenFreeMap", "MapLibre", "Nominatim", "Permit2", "EIP-6963"].map((t) => (
+                {["Solana", "Token-2022", "OpenStreetMap", "OpenFreeMap", "MapLibre", "Nominatim", "Anchor", "Wallet Standard"].map((t) => (
                   <span key={t}>{t}</span>
                 ))}
               </div>
@@ -157,9 +168,9 @@ export function Footer({ total, generated }: { total: number; generated: string 
   const coin = data?.coin;
   const contracts: [string, string][] = [
     ...(coin ? ([["Coin", coin.address]] as [string, string][]) : []),
-    ...(D.vault ? ([["Vault", D.vault]] as [string, string][]) : []),
-    ...(coin ? ([["Locker", coin.locker]] as [string, string][]) : []),
-    ["Launch factory", D.ponsFactory],
+    ...(data?.deployed ? ([["Program", PROGRAM], ["Vault", REGISTRY.vault]] as [string, string][]) : []),
+    ...(coin ? ([["Locker", REGISTRY.locker]] as [string, string][]) : []),
+    ["Launch program", CURVE_PROGRAM],
   ];
   return (
     <footer className="border-t border-[var(--line)] py-14">
@@ -190,7 +201,7 @@ export function Footer({ total, generated }: { total: number; generated: string 
           ))}
         </div>
         <div className="mono grid content-start gap-2 text-[13px]">
-          <span className="text-[var(--ink-3)]">Contracts</span>
+          <span className="text-[var(--ink-3)]">On chain</span>
           {contracts.map(([t, a]) => (
             <a key={t} href={explorerAddr(a)} target="_blank" rel="noreferrer" className="text-[var(--ink-2)] no-underline hover:text-[var(--ink)]">
               {t}

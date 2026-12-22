@@ -1,338 +1,406 @@
-import { createPublicClient, defineChain, encodeAbiParameters, erc20Abi, fallback, http, keccak256, parseAbi, parseAbiItem, type Address, type Hex } from "viem";
-import vaultAbi from "@/abi/NexwardVault.json";
-import lockerAbi from "@/abi/NexwardLocker.json";
-import { CHAIN_ID, D, LOG_SPAN, RPC_URLS } from "./config";
+import { getTokenMetadata } from "@solana/spl-token";
+import { Connection, PublicKey, SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY, type AccountInfo } from "@solana/web3.js";
+import { RPC_URLS } from "./config";
+import {
+  LOCKER,
+  PROGRAM_DATA,
+  VAULT,
+  curveFeeVault,
+  curveOf,
+  feeConfigOf,
+  poolFeeVault,
+  poolOf,
+  positionOf,
+  receiptAt,
+  sharingOf,
+  walletCoins,
+  type CoinKeys,
+} from "./program";
 
-export const VAULT_ABI = vaultAbi as readonly unknown[];
-export const LOCKER_ABI = lockerAbi as readonly unknown[];
-export const TOKEN_ABI = erc20Abi as readonly unknown[];
+/**
+ * Sends each request to the first RPC that takes it: a host that refuses or does not answer hands it to the next. When
+ * all of them are busy, the round is repeated twice after a pause.
+ */
+const PAUSES = [1_500, 4_000];
+const inOrder = (async (_url: RequestInfo | URL, init?: RequestInit) => {
+  for (let round = 0; ; round++) {
+    let busy: Response | undefined;
+    let last: unknown;
+    for (const url of RPC_URLS) {
+      try {
+        const res = await fetch(url, { ...init, signal: AbortSignal.timeout(12_000) });
+        if (res.ok) return res;
+        busy = res;
+      } catch (e) {
+        last = e;
+      }
+    }
+    if (busy?.status !== 429 || round === PAUSES.length) {
+      if (busy) return busy;
+      throw last;
+    }
+    await new Promise((r) => setTimeout(r, PAUSES[round]));
+  }
+}) as typeof fetch;
 
-/** The parts of the Pons launch factory and of a Pons hook the site reads. */
-const PONS_FACTORY_ABI = parseAbi([
-  "struct LaunchedToken { address token; address curve; address deployer; address creatorFeeRecipient; address pairToken; uint256 graduationThreshold; uint24 poolFee; int24 tickSpacing; uint16 creatorTaxBps; bool buybackEnabled; uint8 phase; uint256 sweptQuote; uint256 sweptTokens; uint256 sweptAt; bool exists; }",
-  "function getLaunchedToken(address token) view returns (LaunchedToken)",
-  "function defaultHook() view returns (address)",
-]);
-const PONS_HOOK_ABI = parseAbi([
-  "function launches(bytes32 poolId) view returns (bool registered, bool memecoinIsCurrency0, address memecoin, address quoteToken, address creator, address buybackCreatorRecipient, uint16 creatorTaxBps, uint16 protocolFeeShareBps, uint16 buybackBurnBps, uint16 hookFeeBps, uint16 maxInternalPriceImpactBps, bool buybackEnabled, uint64 buybackVestingSeconds)",
-  "function pendingFees(bytes32 poolId, address currency) view returns (uint256)",
-  "function pendingCreatorTax(bytes32 poolId, address currency) view returns (uint256)",
-  "function currentSnipeTaxBps(bytes32 poolId, bool zeroForOne) view returns (uint256)",
-  "function hookFeeBps() view returns (uint256)",
-  "function protocolFeeShareBps() view returns (uint256)",
-  "function feeEscrow() view returns (address)",
-]);
+export const connection = new Connection(RPC_URLS[0], { commitment: "confirmed", fetch: inOrder, disableRetryOnRateLimit: true });
 
-export const robinhoodChain = defineChain({
-  id: CHAIN_ID,
-  name: "Robinhood Chain",
-  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
-  rpcUrls: { default: { http: RPC_URLS } },
-  blockExplorers: { default: { name: "Explorer", url: D.explorer } },
-  contracts: { multicall3: { address: D.multicall3 } },
-});
+type Account = AccountInfo<Uint8Array> | null;
+/** Free public RPCs answer at most ten accounts in one request. */
+async function accounts(keys: PublicKey[]): Promise<Account[]> {
+  const parts = Array.from({ length: Math.ceil(keys.length / 10) }, (_, i) => keys.slice(i * 10, i * 10 + 10));
+  return (await Promise.all(parts.map((p) => connection.getMultipleAccountsInfo(p)))).flat();
+}
 
-/** One RPC, or the list in order: a host that does not answer hands the request to the next. */
-export const transport = RPC_URLS.length > 1 ? fallback(RPC_URLS.map((u) => http(u, { timeout: 8_000 }))) : http(RPC_URLS[0]);
+/** Reads an account's fields in order. */
+class Fields {
+  private view: DataView;
+  constructor(
+    private data: Uint8Array,
+    private at = 8,
+  ) {
+    this.view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  }
+  skip(n: number) {
+    this.at += n;
+    return this;
+  }
+  u8 = () => this.view.getUint8(this.at++);
+  bool = () => this.u8() !== 0;
+  u16 = () => this.view.getUint16((this.at += 2) - 2, true);
+  u32 = () => this.view.getUint32((this.at += 4) - 4, true);
+  u64 = () => this.view.getBigUint64((this.at += 8) - 8, true);
+  num = () => Number(this.u64());
+  u128 = () => this.u64() + (this.u64() << 64n);
+  key = () => new PublicKey(this.data.slice(this.at, (this.at += 32)));
+}
 
-export const client = createPublicClient({ chain: robinhoodChain, transport, batch: { multicall: true } });
+/** What an account holds above its rent. The network sets the rent, so its rate per byte is read with every snapshot. */
+function above(a: Account, perByte: number) {
+  const free = a ? a.lamports - (128 + a.data.length) * perByte : 0;
+  return BigInt(Math.max(0, free));
+}
+function readRentPerByte(a: Account): number {
+  if (!a) throw new Error("The chain's rent could not be read.");
+  const view = new DataView(a.data.buffer, a.data.byteOffset, a.data.byteLength);
+  return Number(view.getBigUint64(0, true)) * view.getFloat64(8, true);
+}
 
-const ETHER = "0x0000000000000000000000000000000000000000" as Address;
+export type Receipt = { index: number; week: number; timestamp: number; slot: number; causePaid: bigint; potFunded: bigint };
 
-export type PoolKey = { currency0: Address; currency1: Address; fee: number; tickSpacing: number; hooks: Address };
-
-const EXTSLOAD = [
-  {
-    type: "function",
-    name: "extsload",
-    stateMutability: "view",
-    inputs: [{ name: "slot", type: "bytes32" }],
-    outputs: [{ type: "bytes32" }],
-  },
-] as const;
-
-/** v4-core StateLibrary: pools mapping at slot 6; slot0 = sqrtPriceX96 (160) | tick (24) | fees. */
-const poolStateSlot = (poolId: Hex) => keccak256(encodeAbiParameters([{ type: "bytes32" }, { type: "uint256" }], [poolId, 6n]));
-
-export type Receipt = {
-  week: number;
-  timestamp: number;
-  blockNumber: number;
-  causePaid: bigint;
-  potFunded: bigint;
-};
-
-/** The coin the vault is bound to, with where it trades and where its fees wait. */
-export type Coin = {
-  address: Address;
+/** The coin the vault is bound to, with where it trades and where its fees go. */
+export type Coin = CoinKeys & {
+  address: string;
   name: string;
   symbol: string;
   supply: bigint;
-  locker: Address;
-  hook: Address;
-  escrow: Address;
-  poolId: Hex;
-  poolKey: PoolKey;
-  /** Where Pons pays the creator fees right now. */
-  feeRecipient: Address;
-  buyback: boolean;
-  /** Ethereum per whole coin. */
-  price: number;
-  /** The tax Pons adds to buys in a pool's opening seconds, in basis points; zero afterwards. */
-  openingTaxBps: number;
+  curve: string;
+  sharing: string;
+  /** The account the coin trades against right now: its curve, or its pool once the curve is sold out. */
+  market: string;
+  /** False between the curve selling out and the pool opening, and while the market could not be read. */
+  trading: boolean;
+  /** True between the curve selling out and the pool opening. */
+  soldOut: boolean;
+  graduated: boolean;
+  /** Who the launch pays the creator fees to right now; empty while the market could not be read. */
+  feeRecipient: string;
+  /** True while the vault is the only recipient and nobody can edit that. */
+  feesLocked: boolean;
+  /** Solana per whole coin; undefined while the market could not be read. */
+  price: number | undefined;
 };
 
 export type Snapshot = {
-  block: number;
+  slot: number;
   time: number;
-  /** False in a build from before the vault's deployment. */
+  /** False until the program's vault account exists. */
   deployed: boolean;
+  /** True once nobody can change the program any more; null until it has been read. */
+  final: boolean | null;
   coin: Coin | null;
-  /** What a swap pays, in basis points: the Pons hook fee and the coin's creator tax. */
-  hookFeeBps: number;
-  creatorTaxBps: number;
-  /** The part of the hook fee Pons keeps, in basis points of the fee. */
-  ponsShareBps: number;
+  /** What a swap pays and the part of it that goes to the vault, in basis points; undefined while unread. */
+  tradeFeeBps: number | undefined;
+  vaultShareBps: number | undefined;
   epoch0: number;
   nextWeek: number;
+  receiptCount: number;
   causePaidTotal: bigint;
   potFundedTotal: bigint;
   topUpTotal: bigint;
-  claimedTotal: bigint;
-  causeAccrued: bigint;
-  potAccrued: bigint;
-  /** Credited to the vault in the Pons escrow, not pulled in yet. */
-  claimable: bigint;
-  /** The vault's part of the fees Pons has not swept into the escrow yet. */
-  unswept: bigint;
+  receivedTotal: bigint;
+  /** Everything in the vault that has not gone out in a weekly run yet. */
   vaultBalance: bigint;
+  /** Creator fees of the coin that the launch still holds for the vault. */
+  pending: bigint;
   totalLocked: bigint;
-  rewardRate: bigint;
+  /** Lamports the current stream pays over a full week. */
+  weekStream: bigint;
   periodFinish: number;
-  rewardsFunded: bigint;
   rewardsPaid: bigint;
   receipts: Receipt[];
 };
 
-/** Everything that reaches the vault and has not gone out in a weekly run yet. */
-export const waiting = (s: Snapshot) => s.vaultBalance + s.claimable + s.unswept;
-/** The share of a swap's Ethereum side that reaches the vault, in basis points. */
-export const vaultShareBps = (s: Pick<Snapshot, "hookFeeBps" | "creatorTaxBps" | "ponsShareBps">) =>
-  (s.hookFeeBps * (10_000 - s.ponsShareBps)) / 10_000 + s.creatorTaxBps;
+export const waiting = (s: Snapshot) => s.vaultBalance + s.pending;
 
-type Call = { address: Address; abi: readonly unknown[]; functionName: string; args?: readonly unknown[] };
+const SCALE = 10n ** 18n;
+const WEEK_N = 604_800n;
 
-async function read<T>(c: Call): Promise<T> {
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (await client.readContract(c as any)) as T;
-}
-
-type Launch = readonly [boolean, boolean, Address, Address, Address, Address, number, number, number, number, number, boolean, bigint];
-
-async function readCoin(vault: Address, token: Address): Promise<{ coin: Coin; launch: Launch; unswept: bigint }> {
-  const v = (fn: string) => ({ address: vault, abi: VAULT_ABI, functionName: fn });
-  const t = (fn: string) => ({ address: token, abi: TOKEN_ABI, functionName: fn });
-  const [locker, hook, poolId, name, symbol, supply, launched] = await Promise.all([
-    read<Address>(v("locker")),
-    read<Address>(v("ponsHook")),
-    read<Hex>(v("poolId")),
-    read<string>(t("name")),
-    read<string>(t("symbol")),
-    read<bigint>(t("totalSupply")),
-    client.readContract({ address: D.ponsFactory, abi: PONS_FACTORY_ABI, functionName: "getLaunchedToken", args: [token] }),
-  ]);
-  const h = (fn: string, args: readonly unknown[] = []) => ({ address: hook, abi: PONS_HOOK_ABI as readonly unknown[], functionName: fn, args });
-  const [launch, pendingFees, pendingTax, openingTax, escrow, slot0] = await Promise.all([
-    read<Launch>(h("launches", [poolId])),
-    read<bigint>(h("pendingFees", [poolId, ETHER])),
-    read<bigint>(h("pendingCreatorTax", [poolId, ETHER])),
-    read<bigint>(h("currentSnipeTaxBps", [poolId, true])),
-    read<Address>(h("feeEscrow")),
-    client.readContract({ address: D.poolManager, abi: EXTSLOAD, functionName: "extsload", args: [poolStateSlot(poolId)] }),
-  ]);
-  const sqrtPriceX96 = BigInt(slot0) & ((1n << 160n) - 1n);
-  const p = Number(sqrtPriceX96) / 2 ** 96;
-  const coinsPerEther = p * p;
-  const feeRecipient = launch[4];
-  const paysVault = feeRecipient.toLowerCase() === vault.toLowerCase();
-  // The creator's part of the fees still held by the hook: the hook fee less Pons' share, and the whole creator tax.
-  const unswept = paysVault ? (pendingFees * BigInt(10_000 - launch[7])) / 10_000n + pendingTax : 0n;
+function readVault(a: NonNullable<Account>, perByte: number) {
+  const f = new Fields(a.data).skip(32);
+  const mint = f.key();
+  f.u64();
   return {
-    coin: {
-      address: token,
-      name,
-      symbol,
-      supply,
-      locker,
-      hook,
-      escrow,
-      poolId,
-      poolKey: { currency0: ETHER, currency1: token, fee: launched.poolFee, tickSpacing: launched.tickSpacing, hooks: hook },
-      feeRecipient,
-      buyback: launch[11],
-      price: coinsPerEther > 0 ? 1 / coinsPerEther : 0,
-      openingTaxBps: Number(openingTax),
-    },
-    launch,
-    unswept,
+    mint: mint.equals(PublicKey.default) ? null : mint,
+    epoch0: f.num(),
+    nextWeek: f.num(),
+    receiptCount: f.num(),
+    causePaidTotal: f.skip(16).u64(),
+    potFundedTotal: f.u64(),
+    topUpTotal: f.u64(),
+    receivedTotal: f.u64(),
+    vaultBalance: above(a, perByte),
   };
 }
 
-/** The rates a launch on Pons gets today, read from the factory's default hook. */
-async function readPonsRates(): Promise<{ hookFeeBps: number; ponsShareBps: number }> {
-  const hook = await client.readContract({ address: D.ponsFactory, abi: PONS_FACTORY_ABI, functionName: "defaultHook" });
-  const [fee, share] = await Promise.all([
-    client.readContract({ address: hook, abi: PONS_HOOK_ABI, functionName: "hookFeeBps" }),
-    client.readContract({ address: hook, abi: PONS_HOOK_ABI, functionName: "protocolFeeShareBps" }),
-  ]);
-  return { hookFeeBps: Number(fee), ponsShareBps: Number(share) };
+export type LockerState = { totalLocked: bigint; rateScaled: bigint; periodFinish: number; lastUpdate: number; rewardPerToken: bigint; rewardsPaid: bigint };
+function readLocker(a: Account): LockerState | null {
+  if (!a) return null;
+  const f = new Fields(a.data);
+  return {
+    totalLocked: f.u64(),
+    rateScaled: f.u128(),
+    periodFinish: f.num(),
+    lastUpdate: f.num(),
+    rewardPerToken: f.u128(),
+    rewardsPaid: f.skip(16).u64(),
+  };
 }
 
-const EMPTY = {
-  coin: null,
-  creatorTaxBps: 0,
-  epoch0: 0,
-  nextWeek: 0,
-  causePaidTotal: 0n,
-  potFundedTotal: 0n,
-  topUpTotal: 0n,
-  claimedTotal: 0n,
-  causeAccrued: 0n,
-  potAccrued: 0n,
-  claimable: 0n,
-  unswept: 0n,
-  vaultBalance: 0n,
-  totalLocked: 0n,
-  rewardRate: 0n,
-  periodFinish: 0,
-  rewardsFunded: 0n,
-  rewardsPaid: 0n,
-  receipts: [] as Receipt[],
-};
+/** The fee schedule: total and creator basis points by market value in lamports. */
+type Tier = { from: bigint; total: number; creator: number };
+function readTiers(a: Account): Tier[] {
+  if (!a) return [];
+  const f = new Fields(a.data).skip(1 + 32 + 24);
+  return Array.from({ length: f.u32() }, () => {
+    const from = f.u128();
+    const [lp, protocol, creator] = [f.num(), f.num(), f.num()];
+    return { from, total: lp + protocol + creator, creator };
+  });
+}
+function readTiersOrNone(a: Account): Tier[] {
+  try {
+    return readTiers(a);
+  } catch {
+    return [];
+  }
+}
+const tierAt = (tiers: Tier[], value: bigint): Tier | undefined => tiers.filter((t) => t.from <= value).pop() ?? tiers[0];
+
+const labels = new Map<string, Promise<{ name: string; symbol: string }>>();
+/** The coin's name and symbol from its Token-2022 metadata; they cannot change, so they are read once. */
+function labelOf(mint: PublicKey, tokenProgram: PublicKey) {
+  const k = mint.toBase58();
+  if (!labels.has(k)) {
+    const read = getTokenMetadata(connection, mint, "confirmed", tokenProgram).then((m) => ({ name: m?.name || "Coin", symbol: m?.symbol || "coins" }));
+    read.catch(() => labels.delete(k));
+    labels.set(k, read);
+  }
+  return labels.get(k)!;
+}
+
+/** The coin without its market: enough to unlock, withdraw and claim, which need nothing from the launch. */
+async function readBareCoin(mint: PublicKey) {
+  const [mintA] = await accounts([mint]);
+  if (!mintA) throw new Error("The coin could not be read.");
+  const tokenProgram = mintA.owner;
+  const label = await labelOf(mint, tokenProgram).catch(() => ({ name: "Coin", symbol: "coins" }));
+  const curve = curveOf(mint).toBase58();
+  const coin: Coin = {
+    mint,
+    tokenProgram,
+    address: mint.toBase58(),
+    ...label,
+    supply: new Fields(mintA.data, 36).u64(),
+    curve,
+    sharing: sharingOf(mint).toBase58(),
+    market: curve,
+    trading: false,
+    soldOut: false,
+    graduated: false,
+    feeRecipient: "",
+    feesLocked: false,
+    price: undefined,
+  };
+  return { coin, tier: undefined, pending: 0n };
+}
+
+async function readCoin(mint: PublicKey, curveTiers: Tier[], poolTiers: Tier[], perByte: number) {
+  const [curveKey, sharingKey, poolKey] = [curveOf(mint), sharingOf(mint), poolOf(mint)];
+  const [curveA, sharingA, mintA, poolA, curveFees, poolFees] = await accounts([
+    curveKey,
+    sharingKey,
+    mint,
+    poolKey,
+    curveFeeVault(sharingKey),
+    poolFeeVault(sharingKey),
+  ]);
+  if (!curveA || !mintA) throw new Error("The coin's accounts could not be read.");
+  const tokenProgram = mintA.owner;
+  const supply = new Fields(mintA.data, 36).u64();
+  const c = new Fields(curveA.data);
+  let tokens = c.u64();
+  let quote = c.u64();
+  c.skip(24);
+  const complete = c.bool();
+  const creator = c.key();
+  let unswept = c.skip(2 + 32 + 8 + 1 + 1).u64();
+
+  let recipient = creator;
+  let feesLocked = false;
+  if (sharingA && creator.equals(sharingKey)) {
+    const s = new Fields(sharingA.data).skip(2);
+    const active = s.u8() === 1;
+    const revoked = s.skip(64).bool();
+    const count = s.u32();
+    if (count > 0) recipient = s.key();
+    feesLocked = active && revoked && count === 1 && recipient.equals(VAULT);
+  }
+
+  if (poolA) {
+    const p = new Fields(poolA.data).skip(1 + 2 + 32 * 4);
+    const [base, wsol] = [p.key(), p.key()];
+    const virtual = BigInt.asIntN(128, p.skip(8 + 32 + 2).u128());
+    unswept += p.skip(8 + 1 + 1 + 8).u64();
+    const [b, q] = await accounts([base, wsol]);
+    tokens = b ? new Fields(b.data, 64).u64() : 0n;
+    quote = (q ? new Fields(q.data, 64).u64() : 0n) + virtual;
+  }
+  const label = await labelOf(mint, tokenProgram);
+  const tier = tierAt(poolA ? poolTiers : curveTiers, tokens > 0n ? (quote * supply) / tokens : 0n);
+  const held = above(curveFees, perByte) + (poolFees ? new Fields(poolFees.data, 64).u64() : 0n);
+  const coin: Coin = {
+    mint,
+    tokenProgram,
+    address: mint.toBase58(),
+    ...label,
+    supply,
+    curve: curveKey.toBase58(),
+    sharing: sharingKey.toBase58(),
+    market: (poolA ? poolKey : curveKey).toBase58(),
+    trading: !complete || !!poolA,
+    soldOut: complete && !poolA,
+    graduated: !!poolA,
+    feeRecipient: recipient.toBase58(),
+    feesLocked,
+    price: tokens > 0n ? Number(quote) / 1e9 / (Number(tokens) / 1e6) : 0,
+  };
+  return { coin, tier, pending: feesLocked ? held + unswept : 0n };
+}
+
+let final: boolean | null = null;
+/** Whether the program still has an upgrade authority. Once it has none that never changes, so the answer is kept. */
+async function readFinal() {
+  if (final) return final;
+  const a = await connection.getAccountInfo(PROGRAM_DATA, { commitment: "confirmed", dataSlice: { offset: 12, length: 1 } }).catch(() => null);
+  final = a ? a.data[0] === 0 : null;
+  return final;
+}
 
 export async function readSnapshot(): Promise<Snapshot> {
-  const vault = D.vault;
-  if (!vault) {
-    const [blk, rates] = await Promise.all([client.getBlock(), readPonsRates()]);
-    return { ...EMPTY, ...rates, block: Number(blk.number), time: Number(blk.timestamp), deployed: false };
-  }
-  const v = (fn: string) => ({ address: vault, abi: VAULT_ABI, functionName: fn });
-  const [blk, token, epoch0, nextWeek, causePaidTotal, potFundedTotal, topUpTotal, claimedTotal] = await Promise.all([
-    client.getBlock(),
-    read<Address>(v("token")),
-    read<bigint>(v("epoch0")),
-    read<bigint>(v("nextWeek")),
-    read<bigint>(v("causePaidTotal")),
-    read<bigint>(v("potFundedTotal")),
-    read<bigint>(v("topUpTotal")),
-    read<bigint>(v("claimedTotal")),
+  const [[vaultA, lockerA, curveFeeA, poolFeeA, clockA, rentA], isFinal] = await Promise.all([
+    accounts([VAULT, LOCKER, feeConfigOf("curve"), feeConfigOf("amm"), SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY]),
+    readFinal(),
   ]);
-  const [causeAccrued, potAccrued, receiptCount, claimable, vaultBalance] = await Promise.all([
-    read<bigint>(v("causeAccrued")),
-    read<bigint>(v("potAccrued")),
-    read<bigint>(v("receiptCount")),
-    read<bigint>(v("claimable")),
-    client.getBalance({ address: vault }),
-  ]);
-  const base = {
-    ...EMPTY,
-    block: Number(blk.number),
-    time: Number(blk.timestamp),
-    deployed: true,
-    epoch0: Number(epoch0),
-    nextWeek: Number(nextWeek),
-    causePaidTotal,
-    potFundedTotal,
-    topUpTotal,
-    claimedTotal,
-    causeAccrued,
-    potAccrued,
-    claimable,
-    vaultBalance,
-  };
-  if (token === ETHER) return { ...base, ...(await readPonsRates()) };
+  if (!clockA) throw new Error("The chain's clock could not be read.");
+  const clock = new Fields(clockA.data, 0);
+  const slot = clock.num();
+  const time = clock.skip(24).num();
+  const [curveTiers, poolTiers] = [readTiersOrNone(curveFeeA), readTiersOrNone(poolFeeA)];
 
-  const { coin, launch, unswept } = await readCoin(vault, token);
-  const l = (fn: string) => ({ address: coin.locker, abi: LOCKER_ABI, functionName: fn });
-  const [totalLocked, rewardRate, periodFinish, rewardsFunded, rewardsPaid] = await Promise.all([
-    read<bigint>(l("totalLocked")),
-    read<bigint>(l("rewardRate")),
-    read<bigint>(l("periodFinish")),
-    read<bigint>(l("rewardsFunded")),
-    read<bigint>(l("rewardsPaid")),
-  ]);
-  const n = Number(receiptCount);
-  const receipts = await Promise.all(
-    Array.from({ length: Math.min(n, 52) }, (_, k) => n - 1 - k).map(async (i) => {
-      const r = await read<{ week: bigint; timestamp: bigint; blockNumber: bigint; causePaid: bigint; potFunded: bigint }>({
-        ...v("receipt"),
-        args: [BigInt(i)],
-      });
-      return { week: Number(r.week), timestamp: Number(r.timestamp), blockNumber: Number(r.blockNumber), causePaid: r.causePaid, potFunded: r.potFunded };
-    }),
-  );
+  const perByte = readRentPerByte(rentA);
+  const v = vaultA ? readVault(vaultA, perByte) : null;
+  const l = readLocker(lockerA);
+  const bound = v?.mint ? await readCoin(v.mint, curveTiers, poolTiers, perByte).catch(() => readBareCoin(v.mint!)) : null;
+  const tier = bound ? bound.tier : curveTiers[0];
+  const n = v?.receiptCount ?? 0;
+  const wanted = Array.from({ length: Math.min(n, 52) }, (_, k) => n - 1 - k);
+  const receipts = (await accounts(wanted.map(receiptAt))).flatMap((a) => {
+    if (!a) return [];
+    const f = new Fields(a.data);
+    return [{ index: f.num(), week: f.num(), timestamp: f.num(), slot: f.num(), causePaid: f.u64(), potFunded: f.u64() }];
+  });
   return {
-    ...base,
-    coin,
-    hookFeeBps: launch[9],
-    creatorTaxBps: launch[6],
-    ponsShareBps: launch[7],
-    unswept,
-    totalLocked,
-    rewardRate,
-    periodFinish: Number(periodFinish),
-    rewardsFunded,
-    rewardsPaid,
+    slot,
+    time,
+    deployed: !!v,
+    final: isFinal,
+    coin: bound?.coin ?? null,
+    tradeFeeBps: tier?.total,
+    vaultShareBps: tier?.creator,
+    epoch0: v?.epoch0 ?? 0,
+    nextWeek: v?.nextWeek ?? 0,
+    receiptCount: n,
+    causePaidTotal: v?.causePaidTotal ?? 0n,
+    potFundedTotal: v?.potFundedTotal ?? 0n,
+    topUpTotal: v?.topUpTotal ?? 0n,
+    receivedTotal: v?.receivedTotal ?? 0n,
+    vaultBalance: v?.vaultBalance ?? 0n,
+    pending: bound?.pending ?? 0n,
+    totalLocked: l?.totalLocked ?? 0n,
+    weekStream: l && time < l.periodFinish ? (l.rateScaled * WEEK_N) / SCALE : 0n,
+    periodFinish: l?.periodFinish ?? 0,
+    rewardsPaid: l?.rewardsPaid ?? 0n,
     receipts,
   };
 }
 
-export type SwapRow = { block: number; tx: string; buy: boolean; eth: bigint; tokens: bigint; sender: string };
+export type Holding = { sol: bigint; coins: bigint; locked: bigint; unlocking: bigint; unlockAt: number; earned: bigint };
 
-const SWAP_EVENT = parseAbiItem(
-  "event Swap(bytes32 indexed id, address indexed sender, int128 amount0, int128 amount1, uint160 sqrtPriceX96, uint128 liquidity, int24 tick, uint24 fee)",
-);
+/** What one wallet holds, has locked and has earned. */
+export async function readHolding(owner: PublicKey, coin: CoinKeys | null, now: number): Promise<Holding> {
+  const [wallet, coinsA, positionA, lockerA] = await accounts([owner, ...(coin ? [walletCoins(coin, owner), positionOf(owner), LOCKER] : [])]);
+  const none = { sol: BigInt(wallet?.lamports ?? 0), coins: coinsA ? new Fields(coinsA.data, 64).u64() : 0n, locked: 0n, unlocking: 0n, unlockAt: 0, earned: 0n };
+  const l = readLocker(lockerA ?? null);
+  if (!positionA || !l) return none;
+  const f = new Fields(positionA.data).skip(32);
+  const [locked, unlocking, unlockAt, rewards, paid] = [f.u64(), f.u64(), f.num(), f.u64(), f.u128()];
+  const to = Math.min(now, l.periodFinish);
+  const more = to > l.lastUpdate && l.totalLocked > 0n ? (l.rateScaled * BigInt(to - l.lastUpdate)) / l.totalLocked : 0n;
+  return { ...none, locked, unlocking, unlockAt, earned: rewards + (locked * (l.rewardPerToken + more - paid)) / SCALE };
+}
 
-/** Recent swaps of the coin's pool from the PoolManager's own events (newest first), in windows no RPC refuses. */
-export async function readRecentSwaps(poolId: Hex, windows = 3, span = LOG_SPAN): Promise<SwapRow[]> {
-  const rows: SwapRow[] = [];
-  let to = Number(await client.getBlockNumber());
-  for (let w = 0; w < windows && to > D.deployBlock; w++) {
-    const from = Math.max(D.deployBlock, to - span + 1);
-    const logs = await client.getLogs({
-      address: D.poolManager,
-      event: SWAP_EVENT,
-      args: { id: poolId },
-      fromBlock: BigInt(from),
-      toBlock: BigInt(to),
-    });
-    for (const g of logs.reverse()) {
-      const a0 = g.args.amount0 ?? 0n;
-      const a1 = g.args.amount1 ?? 0n;
-      rows.push({
-        block: Number(g.blockNumber),
-        tx: g.transactionHash,
-        buy: a0 < 0n,
-        eth: a0 < 0n ? -a0 : a0,
-        tokens: a1 < 0n ? -a1 : a1,
-        sender: g.args.sender ?? "",
-      });
-    }
-    if (rows.length >= 12) break;
-    to = from - 1;
+export type SwapRow = { tx: string; buy: boolean; sol: bigint; tokens: bigint };
+const seen = new Map<string, SwapRow | null>();
+
+/** One swap read from what it moved: the market's Solana one way, its coins the other. */
+async function readSwap(signature: string, market: string, mint: string, pooled: boolean): Promise<SwapRow | null> {
+  const t = await connection.getParsedTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 1 });
+  if (!t?.meta || t.meta.err) return null;
+  const held = (list: typeof t.meta.preTokenBalances, m: string) =>
+    BigInt(list?.find((b) => b.owner === market && b.mint === m)?.uiTokenAmount.amount ?? "0");
+  const moved = (m: string) => held(t.meta!.postTokenBalances, m) - held(t.meta!.preTokenBalances, m);
+  const at = t.transaction.message.accountKeys.findIndex((k) => k.pubkey.toBase58() === market);
+  const sol = pooled ? moved("So11111111111111111111111111111111111111112") : BigInt(t.meta.postBalances[at] - t.meta.preBalances[at]);
+  const tokens = moved(mint);
+  if (sol === 0n || tokens === 0n || sol > 0n === tokens > 0n) return null;
+  return { tx: signature, buy: sol > 0n, sol: sol > 0n ? sol : -sol, tokens: tokens > 0n ? tokens : -tokens };
+}
+
+/** Recent swaps of the coin, newest first. A transaction is read once and kept. */
+export async function readRecentSwaps(coin: Pick<Coin, "address" | "market" | "graduated">): Promise<SwapRow[]> {
+  const list = await connection.getSignaturesForAddress(new PublicKey(coin.market), { limit: 15 }, "confirmed");
+  for (const s of list) {
+    if (s.err || seen.has(s.signature)) continue;
+    seen.set(s.signature, await readSwap(s.signature, coin.market, coin.address, coin.graduated));
   }
-  return rows.slice(0, 12);
+  return list.flatMap((s) => seen.get(s.signature) ?? []).slice(0, 12);
 }
 
-/** The transaction of a weekly run: one getLogs on the block the receipt recorded. */
-const WEEKLY_EVENT = parseAbiItem("event WeeklyRun(uint256 indexed week, uint256 causePaid, uint256 potFunded)");
+/** The transaction of a weekly run: the one that made its receipt account. */
 export async function findRunTx(r: Receipt): Promise<string | undefined> {
-  if (!D.vault) return undefined;
-  const logs = await client.getLogs({
-    address: D.vault,
-    event: WEEKLY_EVENT,
-    fromBlock: BigInt(r.blockNumber),
-    toBlock: BigInt(r.blockNumber),
-  });
-  return logs[0]?.transactionHash;
+  const list = await connection.getSignaturesForAddress(receiptAt(r.index), { limit: 1000 }, "confirmed");
+  return list.filter((s) => !s.err).pop()?.signature;
 }
+
+export const REGISTRY = { vault: VAULT.toBase58(), locker: LOCKER.toBase58() };

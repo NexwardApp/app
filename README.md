@@ -1,7 +1,7 @@
 # Nexward app
 
 The site at [nexward.tech](https://nexward.tech): an open map of licence plate reader cameras from OpenStreetMap, a
-public records letter builder, a print sheet, and the panels for the Nexward coin on Robinhood Chain.
+public records letter builder, a print sheet, and the panels for the Nexward coin on Solana.
 
 ## What is in it
 
@@ -10,21 +10,22 @@ public records letter builder, a print sheet, and the panels for the Nexward coi
 - **Records letter.** Picks the access law for 62 jurisdictions and writes a request for the camera contracts,
   policies and audit logs of the area scanned, as text to copy or download.
 - **Print sheet.** The scan as a poster, PNG or SVG, with its own typefaces embedded.
-- **Coin panels.** Swap through Uniswap's UniversalRouter, lock and claim in the locker, weekly receipts read from the
-  vault. Wallets are found through EIP-6963, so any wallet in the browser works.
+- **Coin panels.** Swap on the coin's bonding curve or its pool, lock and claim in the locker, weekly receipts read from
+  their accounts. Wallets are found through Wallet Standard, so any Solana wallet in the browser works.
 
-Every number on the page is read from the chain or from the dataset at load. The coin's address, its pool and its fee
-rates are read from the vault and from Pons, so the page follows the chain without a new build.
+Every number on the page is read from the chain or from the dataset at load. The coin's address, its market and its fee
+rates are read from the vault and the launch programs, so the page follows the chain without a new build. The vault and
+locker are one program: [program](https://github.com/NexwardApp/program).
 
 ## Run it
 
 ```
 pnpm install
-NEXT_PUBLIC_BEFORE_DEPLOY=1 pnpm dev
+pnpm dev
 ```
 
-`NEXT_PUBLIC_BEFORE_DEPLOY=1` builds the site without a recorded vault: the map, the letters and the print sheet work
-and the coin panels wait. With a recorded deployment in `src/deployments/`, build without it.
+It needs no settings. The site reads Solana through two public RPCs; `NEXT_PUBLIC_RPC_URL` takes others, separated by
+commas.
 
 `pnpm cameras` rebuilds the dataset in `public/data/` from OpenStreetMap through Overpass. Run it at most once a day.
 

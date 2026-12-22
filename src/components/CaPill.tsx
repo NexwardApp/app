@@ -14,7 +14,7 @@ export function CaPill() {
     <div className="mono inline-flex h-[42px] items-stretch border border-[var(--line-2)] text-[14px]" style={{ borderRadius: 2 }}>
       <span className="flex items-center px-3 text-[var(--ink-3)]">CA</span>
       <a className="flex items-center px-1 no-underline hover:text-[var(--ir-2)]" href={explorerAddr(ca)} target="_blank" rel="noreferrer">
-        {short(ca, 4)}
+        {short(ca, 5)}
       </a>
       <button
         className="ml-2 flex items-center border-0 border-l border-[var(--line)] bg-transparent px-3 text-[var(--ink-2)] hover:text-[var(--ink)]"

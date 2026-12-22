@@ -7,7 +7,7 @@ import { useDeviceNow } from "./useNow";
 import { loadIndex } from "@/lib/cameras";
 import { CAUSE_NAME, MONDAY_1400, WEEK } from "@/lib/config";
 import { waiting } from "@/lib/chain";
-import { bps, dayLabel, eth, int } from "@/lib/format";
+import { bps, dayLabel, int, sol, tokens } from "@/lib/format";
 
 const MapView = dynamic(() => import("./MapView"), { ssr: false });
 
@@ -49,9 +49,8 @@ export function Hero({ total }: { total: number }) {
             pinned in public.
           </h1>
           <p className="lead mt-7">
-            An open map of {int(total)} licence plate readers from OpenStreetMap. The Nexward coin trades in a Uniswap v4
-            pool on Robinhood Chain, and a vault contract splits its creator fees in code: half to {CAUSE_NAME}, half to
-            lockers.
+            An open map of {int(total)} licence plate readers from OpenStreetMap. The Nexward coin is a Token-2022 mint on
+            Solana, and a vault program splits its creator fees in code: half to {CAUSE_NAME}, half to lockers.
           </p>
           <form
             className="mt-8 flex max-w-[30rem] gap-2 md:hidden"
@@ -112,10 +111,10 @@ export function Hero({ total }: { total: number }) {
         <div className="mono flex w-max gap-12 whitespace-nowrap py-3.5 text-[13px] text-[var(--ink-2)]" style={{ animation: "ticker 48s linear infinite" }}>
           {[0, 1].map((k) => (
             <div key={k} className="flex gap-12" aria-hidden={k === 1}>
-              <span>VAULT {data ? eth(waiting(data), 5) : "…"} Ethereum</span>
-              <span>PAID TO {CAUSE_NAME.replace("the ", "").toUpperCase()} {data ? eth(data.causePaidTotal, 5) : "…"} Ethereum</span>
-              <span>STREAMED TO LOCKERS {data ? eth(data.potFundedTotal, 5) : "…"} Ethereum</span>
-              <span>TRADE FEE {data ? bps(data.hookFeeBps + data.creatorTaxBps) : "…"}</span>
+              <span>VAULT {data ? sol(waiting(data), 5) : "…"} Solana</span>
+              <span>PAID TO {CAUSE_NAME.replace("the ", "").toUpperCase()} {data ? sol(data.causePaidTotal, 5) : "…"} Solana</span>
+              <span>STREAMED TO LOCKERS {data ? sol(data.potFundedTotal, 5) : "…"} Solana</span>
+              <span>TRADE FEE {data ? bps(data.tradeFeeBps) : "…"}</span>
               <span suppressHydrationWarning>
                 {data && !data.coin
                   ? "FIRST RUN AFTER THE LAUNCH"
@@ -123,7 +122,7 @@ export function Hero({ total }: { total: number }) {
                   ? "WEEKLY RUN OPEN NOW"
                   : `NEXT RUN ${dayLabel(nextRunTs(now, data?.epoch0, data?.nextWeek)).toUpperCase()} 14:00 UTC`}
               </span>
-              <span>LOCKED {data?.coin ? `${int(Number(data.totalLocked / 10n ** 18n))} ${data.coin.symbol}` : "OPENS WITH THE COIN"}</span>
+              <span>LOCKED {data?.coin ? `${tokens(data.totalLocked)} ${data.coin.symbol}` : "OPENS WITH THE COIN"}</span>
             </div>
           ))}
         </div>

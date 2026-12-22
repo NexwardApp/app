@@ -3,10 +3,10 @@ import { useEffect, useRef, useState } from "react";
 import { CAUSE_NAME } from "@/lib/config";
 
 const STEPS = [
-  ["The swap pays.", "The pool's hook takes its fee on the Ethereum side of the swap, inside Uniswap's PoolManager."],
-  ["The hook credits the vault.", "A fee sweep moves the creator share into the hook's fee escrow, under the vault's address."],
-  ["Anyone collects.", "collect() claims the vault's balance from the escrow. Every Ethereum that arrives is split in half."],
-  ["Monday, 14:00 UTC.", `weekly() pays ${CAUSE_NAME} and opens a seven-day stream to lockers. The vault allows one run per week and anyone may send it.`],
+  ["The swap pays.", "The trade program takes its fee on the Solana side of the swap, in the same instruction."],
+  ["Fees reach the vault.", "The coin's fee sharing config names one shareholder: the vault. distribute pays it in lamports, and anyone may call it."],
+  ["The vault splits.", "collect counts what arrived since the last split and books it in two halves, one for each side."],
+  ["Monday, 14:00 UTC.", `weekly pays ${CAUSE_NAME} and opens a seven-day stream to lockers. The vault takes one run per week, from any wallet.`],
 ];
 
 function Stage({ step }: { step: number }) {
@@ -22,12 +22,12 @@ function Stage({ step }: { step: number }) {
   );
   return (
     <svg viewBox="0 0 560 360" className="w-full" role="img" aria-label={`Step ${step + 1} of 4`}>
-      {box(20, 30, "swap()", 0)}
-      {box(205, 30, "Pool hook", 0)}
-      {box(390, 30, "fee escrow", 1)}
-      {box(205, 150, "vault.collect()", 2)}
+      {box(20, 30, "swap", 0)}
+      {box(205, 30, "creator fee", 0)}
+      {box(390, 30, "fee sharing", 1)}
+      {box(205, 150, "vault collect", 2)}
       {box(20, 270, `→ ${CAUSE_NAME.replace("the ", "")}`, 3)}
-      {box(205, 270, "weekly()", 3)}
+      {box(205, 270, "weekly", 3)}
       {box(390, 270, "locker stream", 3)}
       <line x1="170" y1="58" x2="205" y2="58" stroke={lit(0)} strokeWidth="1.4" className={dash(0)} />
       <line x1="355" y1="58" x2="390" y2="58" stroke={lit(1)} strokeWidth="1.4" className={dash(1)} />

@@ -10,8 +10,8 @@ import { CAUSE_NAME, X_HANDLE } from "@/lib/config";
 import index from "../../public/data/index.json";
 
 const total = (index as { total: number }).total.toLocaleString("en-US");
-const title = "Nexward · Open ALPR camera map · Uniswap v4 fee vault";
-const description = `An open map of ${total} licence plate readers from OpenStreetMap. The Nexward coin trades in a Uniswap v4 pool on Robinhood Chain, and a vault contract splits its creator fees in code: half to ${CAUSE_NAME}, half to lockers.`;
+const title = "Nexward · Open ALPR camera map · Solana fee vault";
+const description = `An open map of ${total} licence plate readers from OpenStreetMap. The Nexward coin is a Token-2022 mint on Solana, and a vault program splits its creator fees in code: half to ${CAUSE_NAME}, half to lockers.`;
 /** Search engines may list the site only when the build sets NEXT_PUBLIC_INDEXABLE=1. */
 const indexable = process.env.NEXT_PUBLIC_INDEXABLE === "1";
 /** The share image is drawn from the site's own map by scripts/og.mjs. */
