@@ -1,23 +1,26 @@
 "use client";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useSnapshot } from "./Providers";
 import { nextRunTs } from "./Hero";
+import { useDeviceNow } from "./useNow";
 import { useSend } from "./useSend";
 import { useWallet } from "./useWallet";
+import { Plate } from "./viz/Plate";
+import { RoadCam } from "./viz/RoadCam";
 import { NoWalletHint, WalletButton } from "./WalletButton";
-import { findRunTx, readRecentSwaps, waiting, type Receipt, type Snapshot } from "@/lib/chain";
+import { findRunTx, readRecentSwaps, waiting, type Receipt, type Snapshot, type SwapRow } from "@/lib/chain";
 import { CAUSE, CAUSE_NAME, CAUSE_NAME_TITLE, EFF_SOURCE, explorerAddr, explorerTx } from "@/lib/config";
-import { countdown, dayLabel, short, sol, tokens, utc } from "@/lib/format";
+import { countdown, dayLabel, int, short, sol, tokens, utc } from "@/lib/format";
 import { weekly } from "@/lib/program";
 
 function RunRow({ r }: { r: Receipt }) {
   const { data: tx } = useQuery({ queryKey: ["run", r.index], queryFn: () => findRunTx(r), staleTime: Infinity });
   return (
     <tr className="border-b border-[var(--line)]">
-      <td className="py-3 pl-4">Week {String(r.week + 1).padStart(2, "0")}</td>
-      <td className="py-3">{dayLabel(r.timestamp)}</td>
-      <td className="py-3 text-[var(--ir-2)]">{sol(r.causePaid, 6)}</td>
+      <td className="py-3 pl-4 pr-3">Week {String(r.week + 1).padStart(2, "0")}</td>
+      <td className="py-3 pr-3">{dayLabel(r.timestamp)}</td>
+      <td className="py-3 pr-3 text-[var(--ir-2)]">{sol(r.causePaid, 6)}</td>
       <td className="py-3">{sol(r.potFunded, 6)}</td>
       <td className="py-3 pr-4 text-right">
         {tx ? (
@@ -29,6 +32,25 @@ function RunRow({ r }: { r: Receipt }) {
         )}
       </td>
     </tr>
+  );
+}
+
+/** The newest receipt as a plate, with the slot it was written in. */
+function RunPlate({ r }: { r: Receipt }) {
+  return (
+    <Plate
+      head={`Receipt ${r.index + 1}`}
+      side={`slot ${int(r.slot)}`}
+      main={`WEEK ${String(r.week + 1).padStart(2, "0")}`}
+      foot={
+        <>
+          <span>
+            {CAUSE_NAME_TITLE} {sol(r.causePaid, 6)}
+          </span>
+          <span>Lockers {sol(r.potFunded, 6)}</span>
+        </>
+      }
+    />
   );
 }
 
@@ -63,7 +85,7 @@ function RunControl({ runAt, open, snap }: { runAt: number; open: boolean; snap:
         {ready ? null : <WalletButton />}
       </div>
       <NoWalletHint />
-      <p className="mono text-[12px] text-[var(--ink-3)]" suppressHydrationWarning>
+      <p className="mono text-[12px] text-[var(--ink-3)]">
         {open
           ? `Any wallet can send it and pays the transaction fee and the receipt's storage. The week's Solana goes to ${CAUSE_NAME} and the lockers.`
           : `Opens ${dayLabel(runAt)} 14:00 UTC, for any wallet.`}
@@ -84,11 +106,7 @@ function RunControl({ runAt, open, snap }: { runAt: number; open: boolean; snap:
 
 export function Receipts() {
   const { data } = useSnapshot();
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(t);
-  }, []);
+  const now = useDeviceNow();
   const runAt = nextRunTs(now, data?.epoch0, data?.nextWeek);
   const receipts = data?.receipts ?? [];
   return (
@@ -120,9 +138,8 @@ export function Receipts() {
             </div>
             <div className="row">
               <span className="k">Next run</span>
-              {/* The countdown depends on the clock, so the prerendered text is allowed to differ until the first tick. */}
-              <span suppressHydrationWarning>
-                {data && !data.coin ? "after the launch" : runAt <= now ? "open now · anyone can send it" : `${dayLabel(runAt)} 14:00 UTC · ${countdown(runAt - now)}`}
+              <span>
+                {data && !data.coin ? "after the launch" : !now ? "Monday 14:00 UTC" : runAt <= now ? "open now · anyone can send it" : `${dayLabel(runAt)} 14:00 UTC · ${countdown(runAt - now)}`}
               </span>
             </div>
             <div className="row">
@@ -141,7 +158,26 @@ export function Receipts() {
             , a constant in the program.
           </p>
         </div>
-        <div className="panel self-start overflow-x-auto">
+        <div className="grid gap-6 self-start">
+          {receipts[0] ? <RunPlate r={receipts[0]} /> : null}
+          <div className={receipts.length > 1 ? "grid gap-6 sm:grid-cols-2" : ""}>
+            {receipts[1] ? <RunPlate r={receipts[1]} /> : null}
+            <Plate
+              lit={false}
+              head="Next run"
+              side={!now ? "Monday" : runAt <= now ? "open" : dayLabel(runAt)}
+              main={
+                data?.coin && now ? (runAt <= now ? "OPEN NOW" : countdown(runAt - now).toUpperCase()) : `WEEK ${String((data?.nextWeek ?? 0) + 1).padStart(2, "0")}`
+              }
+              foot={
+                <>
+                  <span>waiting {data ? sol(waiting(data), 6) : "…"}</span>
+                  <span>14:00 UTC</span>
+                </>
+              }
+            />
+          </div>
+        <div className="panel overflow-x-auto">
           <div className="panel-head">
             <span>Weekly runs</span>
             <span>receipt accounts</span>
@@ -152,7 +188,7 @@ export function Receipts() {
                 <tr className="border-b border-[var(--line)]">
                   <th className="py-2.5 pl-4 font-normal">Week</th>
                   <th className="py-2.5 font-normal">Run</th>
-                  <th className="py-2.5 font-normal">{CAUSE_NAME_TITLE}</th>
+                  <th className="py-2.5 pr-3 font-normal">{CAUSE_NAME_TITLE}</th>
                   <th className="py-2.5 font-normal">Lockers</th>
                   <th className="py-2.5 pr-4 text-right font-normal">Tx</th>
                 </tr>
@@ -164,20 +200,25 @@ export function Receipts() {
               </tbody>
             </table>
           ) : (
-            <p className="mono p-5 text-[14px] text-[var(--ink-2)]" suppressHydrationWarning>
-              The first run lands {data && !data.coin ? "after the launch" : runAt <= now ? "as soon as anyone sends it" : `on ${utc(runAt)}`}.
+            <p className="mono p-5 text-[14px] text-[var(--ink-2)]">
+              The first run lands {data && !data.coin ? "after the launch" : !now ? "on Monday at 14:00 UTC" : runAt <= now ? "as soon as anyone sends it" : `on ${utc(runAt)}`}.
             </p>
           )}
+        </div>
         </div>
       </div>
     </section>
   );
 }
 
+const NO_SWAPS: SwapRow[] = [];
+const moved = (rows: SwapRow[], buy: boolean) => rows.reduce((sum, r) => (r.buy === buy ? sum + r.sol : sum), 0n);
+
 export function Activity() {
   const { data } = useSnapshot();
   const coin = data?.coin;
   const sym = data?.coin?.symbol ?? "";
+  const [read, setRead] = useState<string | null>(null);
   const { data: rows } = useQuery({
     queryKey: ["swaps", coin?.market],
     queryFn: () => (coin ? readRecentSwaps(coin) : []),
@@ -186,24 +227,48 @@ export function Activity() {
     staleTime: 10_000,
   });
   return (
-    <section className="section">
+    <section id="swaps" className="section scroll-mt-16">
       <div className="wrap grid gap-12 lg:grid-cols-[5fr_7fr]">
         <div>
           <div className="idx mb-5">06 / 10 · Swaps</div>
           <h2 className="display h-sec">Swaps as they land.</h2>
           <p className="lead mt-6">
-            Read from what each transaction moved in and out of the coin&apos;s market, newest first. Each row links to its
-            transaction.
+            Read from what each transaction moved in and out of the coin&apos;s market. A buy drives in, a sell drives off, and
+            the plate carries the Solana it moved. Each row links to its transaction.
           </p>
+          {rows?.length ? (
+            <div className="panel mt-8">
+              <div className="row">
+                <span className="k">Bought in these swaps</span>
+                <span className="text-[var(--ok)]">{sol(moved(rows, true), 6)} Solana</span>
+              </div>
+              <div className="row">
+                <span className="k">Sold in these swaps</span>
+                <span className="text-[var(--ir-2)]">{sol(moved(rows, false), 6)} Solana</span>
+              </div>
+              <div className="row">
+                <span className="k">Swaps on the road</span>
+                <span>{rows.length}</span>
+              </div>
+              <div className="row">
+                <span className="k">{coin?.graduated ? "AMM pool" : "Bonding curve"}</span>
+                <a href={explorerAddr(coin!.market)} target="_blank" rel="noreferrer" className="hover:text-[var(--ir-2)]">
+                  {short(coin!.market)}
+                </a>
+              </div>
+            </div>
+          ) : null}
         </div>
         <div className="panel self-start">
           <div className="panel-head">
             <span>{coin?.graduated ? "AMM pool" : "Bonding curve"} · swaps</span>
             <span>newest first</span>
           </div>
+          <RoadCam rows={rows ?? NO_SWAPS} symbol={sym} onRead={setRead} />
+          <div className="border-t border-[var(--line)]" />
           {rows && rows.length ? (
             rows.map((r) => (
-              <a key={r.tx} href={explorerTx(r.tx)} target="_blank" rel="noreferrer" className="row no-underline hover:bg-[var(--ground-2)]">
+              <a key={r.tx} href={explorerTx(r.tx)} target="_blank" rel="noreferrer" className="row no-underline transition-colors duration-200 hover:bg-[var(--ground-2)]" style={r.tx === read ? { background: "rgba(255,51,70,.1)", boxShadow: "inset 2px 0 var(--ir)" } : undefined}>
                 <span className={r.buy ? "w-[44px] text-[var(--ok)]" : "w-[44px] text-[var(--ir-2)]"}>{r.buy ? "buy" : "sell"}</span>
                 <span className="flex-1 text-right">{sol(r.sol, 6)} Solana</span>
                 <span className="hidden w-[150px] text-right text-[var(--ink-2)] sm:inline">{tokens(r.tokens)} {sym}</span>

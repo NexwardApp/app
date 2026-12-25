@@ -39,11 +39,13 @@ export function Hero({ total }: { total: number }) {
   const now = data?.time ?? device;
 
   return (
-    <section id="top" className="relative">
-      <div className="wrap grid gap-10 pb-0 pt-14 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:pt-20">
-        <div className="flex flex-col justify-center lg:pb-24">
+    <section id="top">
+      <div className="relative">
+      <div className="wrap grid gap-10 pb-0 pt-14 lg:block lg:pt-0">
+        {/* On large screens the map runs to the edge of the window and under the headline, which stays clickable through. */}
+        <div className="pointer-events-none relative z-10 flex flex-col justify-center [&_a]:pointer-events-auto [&_button]:pointer-events-auto [&_form]:pointer-events-auto lg:min-h-[max(660px,min(780px,calc(100vh-136px)))] lg:py-14">
           <div className="idx mb-6">01 / 10 · The map</div>
-          <h1 className="display h-hero">
+          <h1 className="display h-hero lg:whitespace-nowrap">
             Every plate reader,
             <br />
             pinned in public.
@@ -78,9 +80,10 @@ export function Hero({ total }: { total: number }) {
           {error ? <p className="mono mt-4 text-[13px] text-[var(--ir-2)]">{error}</p> : null}
         </div>
 
-        <div id="map" className="relative -mx-[18px] h-[560px] scroll-mt-20 overflow-hidden border-y border-[var(--line)] sm:mx-0 sm:border lg:h-[680px]" style={{ borderRadius: 2 }}>
+        <div id="map" className="relative -mx-[18px] h-[560px] scroll-mt-20 overflow-hidden border-y border-[var(--line)] sm:mx-0 sm:border lg:absolute lg:inset-y-0 lg:left-[34%] lg:right-0 lg:h-auto lg:border-0">
           <MapView lat={lat} lon={lon} radiusKm={10} />
-          <div className="panel absolute bottom-4 left-4 right-4 z-10 sm:left-auto sm:w-[330px]">
+          <div className="pointer-events-none absolute inset-y-0 left-0 z-[5] hidden w-[62%] bg-gradient-to-r from-[var(--ground)] from-[4%] via-[rgba(10,13,18,.62)] to-transparent lg:block" aria-hidden />
+          <div className="panel absolute bottom-4 left-4 right-4 z-10 sm:left-auto sm:w-[330px] lg:bottom-11 lg:right-[max(28px,calc((100vw-1304px)/2))]">
             <div className="panel-head">
               <span>Area scan · {place || START.name} · 10 km</span>
               <span className="dot-ir mt-1" />
@@ -107,7 +110,9 @@ export function Hero({ total }: { total: number }) {
         </div>
       </div>
 
-      <div className="mt-10 overflow-hidden border-y border-[var(--line)] bg-[var(--ground-2)]">
+      </div>
+
+      <div className="relative z-10 mt-10 overflow-hidden border-y border-[var(--line)] bg-[var(--ground-2)] lg:mt-0">
         <div className="mono flex w-max gap-12 whitespace-nowrap py-3.5 text-[13px] text-[var(--ink-2)]" style={{ animation: "ticker 48s linear infinite" }}>
           {[0, 1].map((k) => (
             <div key={k} className="flex gap-12" aria-hidden={k === 1}>
@@ -115,9 +120,11 @@ export function Hero({ total }: { total: number }) {
               <span>PAID TO {CAUSE_NAME.replace("the ", "").toUpperCase()} {data ? sol(data.causePaidTotal, 5) : "…"} Solana</span>
               <span>STREAMED TO LOCKERS {data ? sol(data.potFundedTotal, 5) : "…"} Solana</span>
               <span>TRADE FEE {data ? bps(data.tradeFeeBps) : "…"}</span>
-              <span suppressHydrationWarning>
+              <span>
                 {data && !data.coin
                   ? "FIRST RUN AFTER THE LAUNCH"
+                  : !now
+                  ? "NEXT RUN MONDAY 14:00 UTC"
                   : nextRunTs(now, data?.epoch0, data?.nextWeek) <= now
                   ? "WEEKLY RUN OPEN NOW"
                   : `NEXT RUN ${dayLabel(nextRunTs(now, data?.epoch0, data?.nextWeek)).toUpperCase()} 14:00 UTC`}

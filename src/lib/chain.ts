@@ -5,6 +5,7 @@ import {
   LOCKER,
   PROGRAM_DATA,
   VAULT,
+  LAUNCH_GLOBAL,
   curveFeeVault,
   curveOf,
   feeConfigOf,
@@ -109,7 +110,12 @@ export type Coin = CoinKeys & {
   feesLocked: boolean;
   /** Solana per whole coin; undefined while the market could not be read. */
   price: number | undefined;
+  /** What the market prices with: coins and Solana in base units, the curve's virtual part included. */
+  reserves: { tokens: bigint; quote: bigint } | undefined;
 };
+
+/** The bonding curve's opening reserves and the coins it sells before the pool opens, in base units. */
+export type Opening = { tokens: bigint; quote: bigint; forSale: bigint };
 
 export type Snapshot = {
   slot: number;
@@ -119,6 +125,8 @@ export type Snapshot = {
   /** True once nobody can change the program any more; null until it has been read. */
   final: boolean | null;
   coin: Coin | null;
+  /** What every launch's bonding curve opens with; undefined while unread. */
+  opening: Opening | undefined;
   /** What a swap pays and the part of it that goes to the vault, in basis points; undefined while unread. */
   tradeFeeBps: number | undefined;
   vaultShareBps: number | undefined;
@@ -231,6 +239,7 @@ async function readBareCoin(mint: PublicKey) {
     feeRecipient: "",
     feesLocked: false,
     price: undefined,
+    reserves: undefined,
   };
   return { coin, tier: undefined, pending: 0n };
 }
@@ -294,8 +303,16 @@ async function readCoin(mint: PublicKey, curveTiers: Tier[], poolTiers: Tier[], 
     feeRecipient: recipient.toBase58(),
     feesLocked,
     price: tokens > 0n ? Number(quote) / 1e9 / (Number(tokens) / 1e6) : 0,
+    reserves: tokens > 0n ? { tokens, quote } : undefined,
   };
   return { coin, tier, pending: feesLocked ? held + unswept : 0n };
+}
+
+function readOpening(a: Account): Opening | undefined {
+  // initialized flag, authority and fee recipient come first.
+  if (!a || a.data.length < 97) return undefined;
+  const f = new Fields(a.data).skip(1 + 32 + 32);
+  return { tokens: f.u64(), quote: f.u64(), forSale: f.u64() };
 }
 
 let final: boolean | null = null;
@@ -308,8 +325,8 @@ async function readFinal() {
 }
 
 export async function readSnapshot(): Promise<Snapshot> {
-  const [[vaultA, lockerA, curveFeeA, poolFeeA, clockA, rentA], isFinal] = await Promise.all([
-    accounts([VAULT, LOCKER, feeConfigOf("curve"), feeConfigOf("amm"), SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY]),
+  const [[vaultA, lockerA, curveFeeA, poolFeeA, clockA, rentA, launchA], isFinal] = await Promise.all([
+    accounts([VAULT, LOCKER, feeConfigOf("curve"), feeConfigOf("amm"), SYSVAR_CLOCK_PUBKEY, SYSVAR_RENT_PUBKEY, LAUNCH_GLOBAL]),
     readFinal(),
   ]);
   if (!clockA) throw new Error("The chain's clock could not be read.");
@@ -336,6 +353,7 @@ export async function readSnapshot(): Promise<Snapshot> {
     deployed: !!v,
     final: isFinal,
     coin: bound?.coin ?? null,
+    opening: readOpening(launchA),
     tradeFeeBps: tier?.total,
     vaultShareBps: tier?.creator,
     epoch0: v?.epoch0 ?? 0,

@@ -2,6 +2,8 @@
 import { useEffect, useState } from "react";
 import { useSnapshot } from "./Providers";
 import { CaPill } from "./CaPill";
+import { InstructionBoard } from "./viz/InstructionBoard";
+import { WorldDots } from "./viz/WorldDots";
 import { Mark } from "./Mark";
 import { REGISTRY } from "@/lib/chain";
 import { AMM_PROGRAM, CAUSE, CAUSE_NAME_TITLE, CLUSTER, CURVE_PROGRAM, FEE_PROGRAM, PROGRAM, X_URL, explorerAddr } from "@/lib/config";
@@ -41,6 +43,8 @@ export function Contracts() {
           The vault has no admin instruction, no pause and no setter. The launcher names the coin once{data?.final ? ", and nothing else is privileged" : ""}. Lamports leave the vault for two places only: {CAUSE_NAME_TITLE} and the locker.
         </p>
         <div className="mt-10 grid gap-6 lg:grid-cols-[7fr_5fr]">
+          <div className="grid content-start gap-6">
+          <InstructionBoard />
           <div className="panel overflow-x-auto">
             <div className="panel-head">
               <span>Registry · Solana</span>
@@ -54,7 +58,8 @@ export function Contracts() {
               </a>
             ))}
           </div>
-          <div className="grid gap-6">
+          </div>
+          <div className="grid content-start gap-6">
             <div className="panel">
               <div className="panel-head">
                 <span>Parameters</span>
@@ -145,8 +150,10 @@ function Clock() {
 export function Closing({ onBuy }: { onBuy: () => void }) {
   const { data } = useSnapshot();
   return (
-    <section className="section">
-      <div className="wrap grid items-end gap-10 lg:grid-cols-[7fr_5fr]">
+    <section className="section flex min-h-[640px] items-end overflow-hidden lg:min-h-[760px]">
+      <WorldDots />
+      <div className="absolute inset-x-0 bottom-0 h-[70%] bg-gradient-to-t from-[var(--ground)] via-[rgba(10,13,18,.72)] to-transparent" aria-hidden />
+      <div className="wrap relative grid w-full items-end gap-10 lg:grid-cols-[7fr_5fr]">
         <h2 className="display h-sec">Find the cameras on your street, then print the count.</h2>
         <div className="flex flex-wrap items-center gap-3 lg:justify-end">
           <a className="btn btn-ir" href="#top" onClick={() => setTimeout(() => document.querySelector<HTMLInputElement>("header input")?.focus(), 400)}>

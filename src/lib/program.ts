@@ -28,6 +28,8 @@ const curveProgram = new PublicKey(CURVE_PROGRAM);
 const ammProgram = new PublicKey(AMM_PROGRAM);
 const feeProgram = new PublicKey(FEE_PROGRAM);
 export const WSOL = new PublicKey("So11111111111111111111111111111111111111112");
+/** The launch program's settings: what every bonding curve opens with. */
+export const LAUNCH_GLOBAL = pda(curveProgram, "global");
 export const curveOf = (mint: PublicKey) => pda(curveProgram, "bonding-curve", mint);
 export const sharingOf = (mint: PublicKey) => pda(feeProgram, "sharing-config", mint);
 /** The coin's one official pool: index 0, opened by the curve program's own authority. */

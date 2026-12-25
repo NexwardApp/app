@@ -1,5 +1,8 @@
 "use client";
+import { useMotionValueEvent, useScroll, useSpring } from "framer-motion";
 import { useEffect, useRef, useState } from "react";
+import { useSnapshot } from "./Providers";
+import { WeekDial } from "./viz/WeekDial";
 import { CAUSE_NAME } from "@/lib/config";
 
 const STEPS = [
@@ -9,41 +12,26 @@ const STEPS = [
   ["Monday, 14:00 UTC.", `weekly pays ${CAUSE_NAME} and opens a seven-day stream to lockers. The vault takes one run per week, from any wallet.`],
 ];
 
-function Stage({ step }: { step: number }) {
-  const lit = (i: number) => (i <= step ? "#ff3346" : "rgba(232,236,241,.18)");
-  const dash = (i: number) => (step >= i ? "flow-dash" : "");
-  const box = (x: number, y: number, t: string, i: number) => (
-    <g>
-      <rect x={x} y={y} width="150" height="56" rx="2" fill="#0f141c" stroke={lit(i)} strokeWidth={i === step ? 1.6 : 1} />
-      <text x={x + 14} y={y + 34} fill={i <= step ? "#e8ecf1" : "#6b7685"} fontSize="15" fontFamily="var(--font-mono)">
-        {t}
-      </text>
-    </g>
-  );
+const stageLabel = (i: number) => `The vault's week as a dial, step ${i + 1} of 4: ${STEPS[i][0]}`;
+
+/** One step on its own: it plays when it comes into view, rests, and plays again. */
+function StepStage({ step }: { step: number }) {
+  const { data } = useSnapshot();
   return (
-    <svg viewBox="0 0 560 360" className="w-full" role="img" aria-label={`Step ${step + 1} of 4`}>
-      {box(20, 30, "swap", 0)}
-      {box(205, 30, "creator fee", 0)}
-      {box(390, 30, "fee sharing", 1)}
-      {box(205, 150, "vault collect", 2)}
-      {box(20, 270, `→ ${CAUSE_NAME.replace("the ", "")}`, 3)}
-      {box(205, 270, "weekly", 3)}
-      {box(390, 270, "locker stream", 3)}
-      <line x1="170" y1="58" x2="205" y2="58" stroke={lit(0)} strokeWidth="1.4" className={dash(0)} />
-      <line x1="355" y1="58" x2="390" y2="58" stroke={lit(1)} strokeWidth="1.4" className={dash(1)} />
-      <path d="M465 86 V 178 H 355" fill="none" stroke={lit(2)} strokeWidth="1.4" className={dash(2)} />
-      <line x1="280" y1="206" x2="280" y2="270" stroke={lit(3)} strokeWidth="1.4" className={dash(3)} />
-      <line x1="205" y1="298" x2="170" y2="298" stroke={lit(3)} strokeWidth="1.4" className={dash(3)} />
-      <line x1="355" y1="298" x2="390" y2="298" stroke={lit(3)} strokeWidth="1.4" className={dash(3)} />
-    </svg>
+    <div className="relative aspect-[10/11]">
+      <WeekDial label={stageLabel(step)} now={data?.time} progress={(t, still) => step + (still ? 0.92 : Math.min(0.98, ((t % 6.5) / 4.5) * 0.98))} />
+    </div>
   );
 }
 
 /** Pinned sequence on large screens with motion allowed; stacked steps everywhere else. */
 export function Cycle() {
-  const ref = useRef<HTMLDivElement>(null);
+  const ref = useRef<HTMLElement>(null);
   const [step, setStep] = useState(0);
   const [pinned, setPinned] = useState(false);
+  const { data } = useSnapshot();
+  const { scrollYProgress } = useScroll({ target: ref, offset: ["start start", "end end"] });
+  const eased = useSpring(scrollYProgress, { stiffness: 130, damping: 28, mass: 0.4 });
 
   useEffect(() => {
     const mq = window.matchMedia("(min-width: 1024px) and (min-height: 680px) and (prefers-reduced-motion: no-preference)");
@@ -53,24 +41,11 @@ export function Cycle() {
     return () => mq.removeEventListener("change", set);
   }, []);
 
-  useEffect(() => {
-    if (!pinned) return;
-    const on = () => {
-      const el = ref.current;
-      if (!el) return;
-      const r = el.getBoundingClientRect();
-      const total = el.offsetHeight - window.innerHeight;
-      const p = Math.min(1, Math.max(0, -r.top / Math.max(1, total)));
-      setStep(Math.min(3, Math.floor(p * 4)));
-    };
-    on();
-    window.addEventListener("scroll", on, { passive: true });
-    return () => window.removeEventListener("scroll", on);
-  }, [pinned]);
+  useMotionValueEvent(scrollYProgress, "change", (p) => setStep(Math.min(3, Math.floor(p * 4))));
 
   if (!pinned) {
     return (
-      <section id="cycle" className="section">
+      <section id="cycle" ref={ref} className="section">
         <div className="wrap">
           <div className="idx mb-5">04 / 10 · The cycle</div>
           <h2 className="display h-sec max-w-[14ch]">From a swap to a Monday payout.</h2>
@@ -81,7 +56,7 @@ export function Cycle() {
                 <h3 className="display mt-2 text-[34px]">{t}</h3>
                 <p className="mt-2 text-[var(--ink-2)]">{d}</p>
                 <div className="mt-4">
-                  <Stage step={i} />
+                  <StepStage step={i} />
                 </div>
               </div>
             ))}
@@ -92,7 +67,7 @@ export function Cycle() {
   }
 
   return (
-    <section id="cycle" ref={ref} className="relative border-t border-[var(--line)]" style={{ height: "340vh" }}>
+    <section id="cycle" ref={ref} className="relative border-t border-[var(--line)]" style={{ height: "460vh" }}>
       <div className="sticky top-[68px] flex h-[calc(100vh-68px)] items-center">
         <div className="wrap grid w-full grid-cols-[5fr_7fr] items-center gap-14">
           <div>
@@ -112,8 +87,8 @@ export function Cycle() {
               ))}
             </div>
           </div>
-          <div className="panel p-6">
-            <Stage step={step} />
+          <div className="relative" style={{ height: "min(720px, calc(100vh - 108px))" }}>
+            <WeekDial label={stageLabel(step)} now={data?.time} progress={() => eased.get() * 4} />
           </div>
         </div>
       </div>

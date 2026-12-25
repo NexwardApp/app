@@ -1,12 +1,22 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
-/** This device's clock in seconds. It ticks on an interval, so a render never reads the clock itself. */
+/**
+ * This device's clock in seconds, in steps of `everyMs`. It is 0 in the built page and until the page is live, so a time
+ * from the build is never shown.
+ */
 export function useDeviceNow(everyMs = 1000) {
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  useEffect(() => {
-    const t = setInterval(() => setNow(Math.floor(Date.now() / 1000)), everyMs);
-    return () => clearInterval(t);
-  }, [everyMs]);
-  return now;
+  const step = everyMs / 1000;
+  const subscribe = useCallback(
+    (run: () => void) => {
+      const t = setInterval(run, everyMs);
+      return () => clearInterval(t);
+    },
+    [everyMs],
+  );
+  return useSyncExternalStore(
+    subscribe,
+    () => Math.floor(Date.now() / 1000 / step) * step,
+    () => 0,
+  );
 }

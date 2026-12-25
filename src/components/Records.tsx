@@ -1,8 +1,26 @@
 "use client";
-import { useMemo, useRef, useState } from "react";
+import { motion } from "framer-motion";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useScan } from "./Providers";
 import { COUNTRIES, JURISDICTIONS, letter } from "@/lib/letters";
 import { int } from "@/lib/format";
+import { scan as scanArea, type Scan } from "@/lib/cameras";
+
+/** The letter with the given phrases marked, each one where it appears last. */
+function marked(text: string, phrases: string[]): ReactNode[] {
+  const spots = phrases
+    .map((p) => [text.lastIndexOf(p), p.length] as const)
+    .filter(([i]) => i >= 0)
+    .sort((a, b) => a[0] - b[0]);
+  const out: ReactNode[] = [];
+  let at = 0;
+  for (const [i, n] of spots) {
+    if (i < at) continue;
+    out.push(text.slice(at, i), <mark key={i}>{text.slice(i, i + n)}</mark>);
+    at = i + n;
+  }
+  return [...out, text.slice(at)];
+}
 
 export function Records() {
   const { place, scan } = useScan();
@@ -13,7 +31,7 @@ export function Records() {
   const [copied, setCopied] = useState(false);
   const text = letter(j, place, scan?.cameras.length ?? null);
   return (
-    <section id="records" className="section scroll-mt-16">
+    <section id="records" className="section scroll-mt-16 overflow-x-clip">
       <div className="wrap grid gap-12 lg:grid-cols-[5fr_7fr]">
         <div>
           <div className="idx mb-5">08 / 10 · Records</div>
@@ -67,13 +85,20 @@ export function Records() {
             {j.note ? <p className="mono p-4 text-[13px] leading-6 text-[var(--ink-2)]">{j.note}</p> : null}
           </div>
         </div>
-        <div className="panel self-start">
-          <div className="panel-head">
-            <span>Letter · {j.region}</span>
-            <span>plain text</span>
+        <div className="min-w-0 self-start">
+          <div className="relative">
+            {/* The sheets under the letter: one request per records office. */}
+            <div className="sheet absolute inset-0 translate-x-3 translate-y-3 rotate-[1.4deg] opacity-25" aria-hidden />
+            <div className="sheet absolute inset-0 -translate-x-1.5 translate-y-2 rotate-[-0.9deg] opacity-40" aria-hidden />
+            <motion.div key={j.region} initial={{ y: 26, rotate: 1.2, opacity: 0 }} animate={{ y: 0, rotate: 0, opacity: 1 }} transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }} className="sheet relative">
+              <div className="mono flex items-center justify-between gap-4 border-b border-[rgba(17,22,30,.16)] px-6 py-4 text-[12px] sm:px-10">
+                <span>Records request · {j.region}</span>
+                <span className="hidden sm:inline">{place || "10 km scan"}</span>
+              </div>
+              <pre className="mono whitespace-pre-wrap px-6 py-7 text-[13px] leading-[1.75] sm:px-10">{marked(text, [j.law, `${int(scan?.cameras.length)} automated licence plate reader cameras`, j.days])}</pre>
+            </motion.div>
           </div>
-          <pre className="mono max-h-[520px] overflow-auto whitespace-pre-wrap p-5 text-[13px] leading-6 text-[var(--ink)]">{text}</pre>
-          <div className="flex flex-wrap gap-2 border-t border-[var(--line)] p-4">
+          <div className="mt-8 flex flex-wrap gap-2">
             <button
               className="btn btn-ir"
               onClick={() => {
@@ -95,6 +120,73 @@ export function Records() {
         </div>
       </div>
     </section>
+  );
+}
+
+const CITIES: [string, number, number][] = [
+  ["Houston", 29.7604, -95.3698],
+  ["Chicago", 41.8781, -87.6298],
+  ["Dallas", 32.7767, -96.797],
+  ["Oakland", 37.8044, -122.2712],
+  ["New York", 40.7128, -74.006],
+  ["London", 51.5072, -0.1276],
+];
+
+/** Small sheets of other cities from the same dataset. Picking one scans it, and the large sheet follows. */
+function CityWall() {
+  const { scanAt, place } = useScan();
+  const [sheets, setSheets] = useState<Scan[]>([]);
+  const wall = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = wall.current;
+    if (!el) return;
+    const near = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        near.disconnect();
+        void Promise.all(CITIES.map(([, lat, lon]) => scanArea(lat, lon, 10))).then(setSheets);
+      },
+      { rootMargin: "500px" },
+    );
+    near.observe(el);
+    return () => near.disconnect();
+  }, []);
+  return (
+    <div ref={wall} className="mt-10 grid grid-cols-3 gap-3">
+      {CITIES.map(([name, lat, lon], i) => {
+        const s = sheets[i];
+        const kLon = 111 * Math.cos((lat * Math.PI) / 180);
+        // One path of dots keeps six cities light to draw.
+        const dots = s?.cameras.map((c) => `M${(50 + ((c.lon - lon) * kLon * 42) / 10).toFixed(1)} ${(48 - ((c.lat - lat) * 111 * 42) / 10).toFixed(1)}h0`).join("");
+        return (
+          <button
+            key={name}
+            type="button"
+            onClick={() => void scanAt(lat, lon, name)}
+            aria-label={`Draw the sheet for ${name}`}
+            aria-pressed={place === name}
+            className="cursor-pointer border border-solid bg-[var(--ground)] p-0 text-left text-[var(--ink)] transition-[transform,border-color] duration-200 hover:-translate-y-1 hover:border-[var(--ir)]"
+            style={{ borderColor: place === name ? "var(--ir)" : "var(--line-2)" }}
+          >
+            <svg viewBox="0 0 100 128" className="block w-full" aria-hidden>
+              <circle cx="50" cy="48" r="42" fill="none" stroke="#2a3340" strokeWidth=".6" strokeDasharray="1.5 2" />
+              {dots ? (
+                <>
+                  <path d={dots} stroke="#ff3346" strokeWidth="3.6" strokeLinecap="round" opacity=".16" />
+                  <path d={dots} stroke="#ff3346" strokeWidth="1.3" strokeLinecap="round" />
+                </>
+              ) : null}
+              <text x="7" y="111" fill="#e8ecf1" fontFamily="var(--font-display)" fontWeight="600" fontSize="17">
+                {s ? int(s.cameras.length) : "…"}
+              </text>
+              <text x="7" y="121" fill="#a7b0bc" fontFamily="var(--font-mono)" fontSize="6.6">
+                {name}
+              </text>
+            </svg>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -137,7 +229,7 @@ export function Poster() {
     return scan.cameras.map((c) => {
       const x = ((c.lon - scan.lon) * kLon) / scan.radiusKm;
       const y = ((c.lat - scan.lat) * kLat) / scan.radiusKm;
-      return [300 + x * 250, 330 - y * 250] as const;
+      return [300 + x * 250, 330 - y * 250, c.dir] as const;
     });
   }, [scan]);
   const n = scan?.cameras.length ?? 0;
@@ -191,8 +283,8 @@ export function Poster() {
           <div className="idx mb-5">09 / 10 · Print</div>
           <h2 className="display h-sec">Print your area&apos;s count. Post it.</h2>
           <p className="lead mt-6">
-            The sheet is drawn from your own scan: every mapped plate reader within 10 km as a dot, the total in large type,
-            and where the data comes from. Search another place and it redraws.
+            The sheet is drawn from your own scan: every mapped plate reader within 10 km as a dot, with the way it faces where
+            that is mapped, and the total in large type. Search another place and it redraws, or start from one of these cities.
           </p>
           <div className="mt-8 flex flex-wrap gap-2">
             <button className="btn btn-ir" disabled={!scan} onClick={() => download("png")}>
@@ -202,6 +294,7 @@ export function Poster() {
               Download SVG
             </button>
           </div>
+          <CityWall />
         </div>
         <div className="panel mx-auto w-full max-w-[460px] p-3">
           <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} xmlns="http://www.w3.org/2000/svg" className="block w-full" role="img" aria-label={`Poster: ${n} plate readers near ${place}`}>
@@ -210,8 +303,10 @@ export function Poster() {
             <circle cx="300" cy="330" r="125" fill="none" stroke="#1c232e" />
             <line x1="300" y1="70" x2="300" y2="590" stroke="#1c232e" />
             <line x1="40" y1="330" x2="560" y2="330" stroke="#1c232e" />
-            {pts.map(([x, y], i) => (
+            {pts.map(([x, y, dir], i) => (
               <g key={i}>
+                {/* The way the camera faces, where OpenStreetMap has it. */}
+                {dir >= 0 ? <path d="M0 0L-4 -15A15.5 15.5 0 0 1 4 -15Z" transform={`translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${dir})`} fill="#ff3346" opacity="0.34" /> : null}
                 <circle cx={x} cy={y} r="7" fill="#ff3346" opacity="0.18" />
                 <circle cx={x} cy={y} r="2.4" fill="#ff3346" />
               </g>

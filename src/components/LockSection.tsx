@@ -4,6 +4,7 @@ import { useSnapshot } from "./Providers";
 import { useDeviceNow } from "./useNow";
 import { useSend } from "./useSend";
 import { useHolding, useWallet } from "./useWallet";
+import { StreamTape } from "./viz/StreamTape";
 import { NoWalletHint, WalletButton } from "./WalletButton";
 import { COIN_DECIMALS, explorerTx } from "@/lib/config";
 import { countdown, sol, toDecimal, tokens, toUnits, utc } from "@/lib/format";
@@ -27,6 +28,9 @@ export function LockSection() {
   const amt = toUnits(amount, COIN_DECIMALS);
   const shareAfter = snap && amt > 0n ? Number(amt) / Number(snap.totalLocked + amt) : 0;
 
+  const shareNow = snap && locked && snap.totalLocked > 0n ? Number(locked) / Number(snap.totalLocked) : 0;
+  const shareShown = amt > 0n ? shareAfter : shareNow;
+
   const ready = !!owner && !!coin;
   /** Sends, then clears the field only if it still holds the amount that was sent, not one typed since. */
   const sendThenClear = async (label: string, make: typeof lock) => {
@@ -40,7 +44,7 @@ export function LockSection() {
   return (
     <section id="lock" className="section scroll-mt-16">
       <div className="wrap grid gap-12 lg:grid-cols-[5fr_7fr]">
-        <div>
+        <div className="min-w-0">
           <div className="idx mb-5">07 / 10 · Lock</div>
           <h2 className="display h-sec">Lock the coin. Earn the week&apos;s Solana.</h2>
           <p className="lead mt-6">
@@ -67,8 +71,13 @@ export function LockSection() {
           </div>
         </div>
 
-        <div className="panel self-start">
+        <div className="panel min-w-0 self-start">
           <div className="panel-head">
+            <span>Weekly stream</span>
+            <span>{streaming ? "running" : "Mondays 14:00 UTC"}</span>
+          </div>
+          <StreamTape time={now} finish={snap?.periodFinish ?? 0} week={Number(weekly) / 1e9} share={shareShown} preview={amt > 0n} />
+          <div className="panel-head border-t border-t-[var(--line)]">
             <span>Locker</span>
             <span>{owner ? "connected" : "connect to lock"}</span>
           </div>
